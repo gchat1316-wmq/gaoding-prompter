@@ -103,7 +103,7 @@ struct Transcript {
     let word: String
   }
   struct Sentence: Decodable { let result: [Word]? }
-  static func analyze(_ url: URL) throws -> Transcript {
+  static func analyze(_ url: URL, words: [Word] = []) throws -> Transcript {
     let asset = AVURLAsset(url: url)
     guard let track = asset.tracks(withMediaType: .audio).first,
       !asset.tracks(withMediaType: .video).isEmpty
@@ -111,15 +111,20 @@ struct Transcript {
     let seconds = asset.duration.seconds
     guard seconds.isFinite, seconds > 0, seconds <= 3600 else { throw CameraError("请选择一小时以内的口播视频") }
     var result = Transcript(source: url, duration: Int(seconds * 1000))
-    vosk_set_log_level(-1)
-    guard
-      let directory = Bundle.main.url(forResource: "vosk-model-small-cn-0.22", withExtension: nil),
-      let model = vosk_model_new(directory.path)
-    else { throw CameraError("找不到普通话模型") }
-    defer { vosk_model_free(model) }
-    guard let recognizer = vosk_recognizer_new(model, 16000) else { throw CameraError("无法启动语音识别") }
-    defer { vosk_recognizer_free(recognizer) }
-    vosk_recognizer_set_words(recognizer, 1)
+    #if !GAODING_IOS
+      vosk_set_log_level(-1)
+      guard
+        let directory = Bundle.main.url(
+          forResource: "vosk-model-small-cn-0.22", withExtension: nil),
+        let model = vosk_model_new(directory.path)
+      else { throw CameraError("找不到普通话模型") }
+      defer { vosk_model_free(model) }
+      guard let recognizer = vosk_recognizer_new(model, 16000) else {
+        throw CameraError("无法启动语音识别")
+      }
+      defer { vosk_recognizer_free(recognizer) }
+      vosk_recognizer_set_words(recognizer, 1)
+    #endif
     let reader = try AVAssetReader(asset: asset)
     let output = AVAssetReaderTrackOutput(
       track: track,
@@ -148,10 +153,16 @@ struct Transcript {
       }
       text = ""
     }
-    func parse(_ ptr: UnsafePointer<CChar>?) throws {
-      guard let ptr else { throw CameraError("没有收到识别结果") }
-      let sentence = try JSONDecoder().decode(Sentence.self, from: Data(String(cString: ptr).utf8))
-      for term in sentence.result ?? [] {
+    #if !GAODING_IOS
+      func parse(_ ptr: UnsafePointer<CChar>?) throws {
+        guard let ptr else { throw CameraError("没有收到识别结果") }
+        let sentence = try JSONDecoder().decode(
+          Sentence.self, from: Data(String(cString: ptr).utf8))
+        appendWords(sentence.result ?? [])
+      }
+    #endif
+    func appendWords(_ tokens: [Word]) {
+      for term in tokens {
         let a = Int((term.start * 1000).rounded())
         let b = Int((term.end * 1000).rounded())
         if a - last >= 420 || text.count + term.word.count > 17 || b - first > 4800 { flush() }
@@ -172,10 +183,12 @@ struct Transcript {
             power = 0
           }
         }
-        let status = vosk_recognizer_accept_waveform(
-          recognizer, raw.bindMemory(to: CChar.self).baseAddress, Int32(bytes.count))
-        if status < 0 { throw CameraError("识别失败") }
-        if status == 1 { try parse(vosk_recognizer_result(recognizer)) }
+        #if !GAODING_IOS
+          let status = vosk_recognizer_accept_waveform(
+            recognizer, raw.bindMemory(to: CChar.self).baseAddress, Int32(bytes.count))
+          if status < 0 { throw CameraError("识别失败") }
+          if status == 1 { try parse(vosk_recognizer_result(recognizer)) }
+        #endif
       }
     }
     while let buffer = output.copyNextSampleBuffer() {
@@ -200,7 +213,11 @@ struct Transcript {
     guard reader.status == .completed, samples >= 1024 else {
       throw reader.error ?? CameraError("音轨不可用")
     }
-    try parse(vosk_recognizer_final_result(recognizer))
+    #if GAODING_IOS
+      appendWords(words)
+    #else
+      try parse(vosk_recognizer_final_result(recognizer))
+    #endif
     flush()
     return result
   }

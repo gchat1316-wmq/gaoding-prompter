@@ -2,14 +2,18 @@
 
 录视频时，你读到哪儿，稿子就跟到哪儿。停下来想一想，或者回头重读上一句，都可以。录完后还能自动生成普通话字幕、对照原稿纠错、剪掉长停顿。
 
-**第一次用，建议先试安卓离线版。** 不需要注册，也不用填 API Key。
+**[iPhone 直接打开稿定](https://gchat1316-wmq.github.io/gaoding-prompter/iphone/)** · [安卓和 Mac 下载](https://github.com/gchat1316-wmq/gaoding-prompter/releases/tag/v0.4.0) · [iOS 原生源码](apps/ios/README.md)
+
+第一次用可以先试样片。提词、拍摄和剪辑无需注册，也不用填 API Key。
 
 ## 选哪个版本？
 
-在本仓库的 [Releases](https://github.com/gchat1316-wmq/gaoding-prompter/releases/tag/v0.4.0) 页面打开 v0.4.0，展开 **Assets**，按设备选一个文件。
+按设备选一个版本。iPhone 用 Safari 打开，安卓和 Mac 可直接下载。
 
 | 设备                          | 下载文件                                                                                                                                                | 适合谁                                       |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| iPhone                        | [Safari 主屏幕版](https://gchat1316-wmq.github.io/gaoding-prompter/iphone/)                                                                             | 直接体验提词、录像和字幕剪辑                 |
+| iPhone，iOS 17 及以上         | [原生工程预览](https://github.com/gchat1316-wmq/gaoding-prompter/releases/tag/v0.4.1-ios)                                                               | 开发者用 Xcode 构建，含美颜、滤镜和虚拟背景  |
 | Android 10 及以上             | [gaoding-0.4.0-android-offline.apk](https://github.com/gchat1316-wmq/gaoding-prompter/releases/download/v0.4.0/gaoding-0.4.0-android-offline.apk)       | 自己写稿，离线提词、录像、剪辑。无需联网权限 |
 | Android 10 及以上             | [gaoding-0.4.0-android-online.apk](https://github.com/gchat1316-wmq/gaoding-prompter/releases/download/v0.4.0/gaoding-0.4.0-android-online.apk)         | 还想用 AI 写稿，或接入局域网 MJPEG 摄像头    |
 | Apple 芯片 Mac，macOS 13.3 起 | [gaoding-camera-0.4.0-macos-arm64.zip](https://github.com/gchat1316-wmq/gaoding-prompter/releases/download/v0.4.0/gaoding-camera-0.4.0-macos-arm64.zip) | 独立口播相机，支持写稿、录像和字幕剪辑       |
@@ -17,6 +21,21 @@
 安卓两个版本选一个即可。Mac 独立相机不含悬浮提词窗，需要悬浮跟读或录屏请按 [完整桌面版构建说明](docs/build.md#完整桌面版) 操作。
 
 这是测试版。安卓包使用调试签名，Mac 包使用本地签名、未公证，系统可能限制打开。可以对照发布页的 `SHA256SUMS.txt` 核对文件，或 [从源码构建](docs/build.md)。
+
+## 用 iPhone 录第一条视频
+
+<img src="docs/images/iphone.png" width="218" align="right" alt="iPhone 主屏幕版，拖动提词窗并跟读当前句">
+
+1. 用 Safari 打开 [稿定](https://gchat1316-wmq.github.io/gaoding-prompter/iphone/)。想把图标放到桌面，点「分享 → 添加到主屏幕」。
+2. 点「写稿」粘贴文字，保存后拖动提词窗顶部调整位置，拖右下角缩放。
+3. 点「打开镜头」授权，选「语音跟读」或「匀速排练」。按红键录制，再按一次停止。首次跟读或生成字幕会下载约 48 MB，建议使用 Wi-Fi。
+4. 先保存原片。点「剪辑 → 生成字幕」，按稿纠错后剪掉长停顿，分别保存成片和字幕。只想试试？直接点「剪辑 → 试用样片」。
+
+**录制时保持前台，关闭或刷新前记得保存。** 网页每次最多录 3 分钟，识别限 3 分钟、250 MB。视频剪切依赖浏览器和编码支持。网页没有美颜、虚拟背景或跨应用悬浮。
+
+原生工程尚未在 iPhone 上构建和实测，目前仅提供源码。详见 [网页说明](docs/iphone/README.md) 和 [原生版构建步骤](apps/ios/README.md)。
+
+<br clear="both">
 
 ## 在安卓上录第一条视频
 

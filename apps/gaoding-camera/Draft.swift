@@ -14,10 +14,16 @@ final class DirectRequest: NSObject, URLSessionTaskDelegate {
 
 enum Draft {
   static let instructions = "为中文短视频创作可直接朗读的口播稿。开头吸引注意，正文有例子，结尾给出具体建议。每句换行，不要标题、Markdown、舞台说明或虚构事实。"
-  static var available: Bool { apple || LocalWriter.ready }
+  static var available: Bool {
+    #if GAODING_IOS
+      return apple
+    #else
+      return apple || LocalWriter.ready
+    #endif
+  }
   static var apple: Bool {
     #if canImport(FoundationModels)
-      if #available(macOS 26.0, *) { return SystemLanguageModel.default.isAvailable }
+      if #available(iOS 26.0, macOS 26.0, *) { return SystemLanguageModel.default.isAvailable }
     #endif
     return false
   }
@@ -30,13 +36,17 @@ enum Draft {
     let content = "要求：\(style)\n主题与要点：\(notes)"
     if !online {
       #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), apple {
+        if #available(iOS 26.0, macOS 26.0, *), apple {
           let session = LanguageModelSession(instructions: instructions)
           let reply = try await session.respond(to: content)
           return reply.content.trimmingCharacters(in: .whitespacesAndNewlines)
         }
       #endif
-      return try LocalWriter.generate(notes, style: style)
+      #if GAODING_IOS
+        throw CameraError("设备上的 Apple 智能不可用，请选用 HTTPS 接口")
+      #else
+        return try LocalWriter.generate(notes, style: style)
+      #endif
     }
     guard let url = URL(string: endpoint), url.scheme?.lowercased() == "https", url.host != nil,
       url.user == nil, url.password == nil, !model.isEmpty

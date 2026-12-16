@@ -16,3 +16,8 @@
 build/
 target/
 .cache/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.ipa
+*.xcarchive/
