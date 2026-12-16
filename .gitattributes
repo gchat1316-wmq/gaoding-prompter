@@ -1,0 +1,3 @@
+*.patch -text whitespace=-blank-at-eol
+*.srt text eol=lf whitespace=-blank-at-eof
+*.sh text eol=lf

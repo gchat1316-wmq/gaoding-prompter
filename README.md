@@ -1,0 +1,57 @@
+# 稿定 · 中文口播提词器
+
+录视频时，你读到哪儿，稿子就跟到哪儿。停下来想一想，或者回头重读上一句，都可以。录完后还能自动生成普通话字幕、对照原稿纠错、剪掉长停顿。
+
+**第一次用，建议先试安卓离线版。** 不需要注册，也不用填 API Key。
+
+## 选哪个版本？
+
+在本仓库的 [Releases](https://github.com/gchat1316-wmq/gaoding-prompter/releases/tag/v0.4.0) 页面打开 v0.4.0，展开 **Assets**，按设备选一个文件。
+
+| 设备                          | 下载文件                                                                                                                                                | 适合谁                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Android 10 及以上             | [gaoding-0.4.0-android-offline.apk](https://github.com/gchat1316-wmq/gaoding-prompter/releases/download/v0.4.0/gaoding-0.4.0-android-offline.apk)       | 自己写稿，离线提词、录像、剪辑。无需联网权限 |
+| Android 10 及以上             | [gaoding-0.4.0-android-online.apk](https://github.com/gchat1316-wmq/gaoding-prompter/releases/download/v0.4.0/gaoding-0.4.0-android-online.apk)         | 还想用 AI 写稿，或接入局域网 MJPEG 摄像头    |
+| Apple 芯片 Mac，macOS 13.3 起 | [gaoding-camera-0.4.0-macos-arm64.zip](https://github.com/gchat1316-wmq/gaoding-prompter/releases/download/v0.4.0/gaoding-camera-0.4.0-macos-arm64.zip) | 独立口播相机，支持写稿、录像和字幕剪辑       |
+
+安卓两个版本选一个即可。Mac 独立相机不含悬浮提词窗，需要悬浮跟读或录屏请按 [完整桌面版构建说明](docs/build.md#完整桌面版) 操作。
+
+这是测试版。安卓包使用调试签名，Mac 包使用本地签名、未公证，系统可能限制打开。可以对照发布页的 `SHA256SUMS.txt` 核对文件，或 [从源码构建](docs/build.md)。
+
+## 在安卓上录第一条视频
+
+1. **写稿。** 点「写稿」，粘贴 [示例稿](examples/script.txt) 后保存。联网版也可以点「AI 写稿」，填入自己的模型接口和主题。
+2. **排练。** 选「语音跟读」并点「排练」。读两句，停一下，再重读第一句。拖动提词窗顶部移动位置，拖右下角调整大小，在「样式」里改透明度。
+3. **录像。** 结束排练，在「镜头」里选相机，点「画面」调美颜、滤镜或虚拟背景。按红键开始，再按一次停止。应用内录像不会把提词窗录进画面。
+4. **剪辑。** 点「剪辑 → 最近录像」，检查字幕。点「按稿纠错」确认修改，再选是否剪掉长静音。点「导出」，到 `Movies/稿定` 找视频和字幕。原片会保留。
+
+<p>
+  <img src="docs/images/writing.png" alt="输入主题和要求生成口播稿" width="23%">
+  <img src="docs/images/background.png" alt="在画面面板选择虚拟背景" width="23%">
+  <img src="docs/images/correction.png" alt="确认把绿瓶编辑改成录屏编辑" width="23%">
+  <img src="docs/images/captions.png" alt="核对字幕和剪后时长" width="23%">
+</p>
+
+想配合其他相机应用？点「悬浮」并授权。跨应用时支持匀速或手动滚动，语音跟读在稿定内使用。
+
+## 不开摄像头也能试
+
+下载 [13 秒测试视频](examples/input.mp4)，在安卓点「剪辑 → 导入视频」，或在 Mac 点「字幕与剪辑 → 导入视频」。先粘贴 [示例稿](examples/script.txt) 就能试按稿纠错。试着把识别出的「绿瓶编辑」改成「录屏编辑」。
+
+[查看剪后视频](examples/edited.mp4) · [下载配套字幕](examples/edited.srt)
+
+样片使用虚构人像和合成语音。默认设置剪掉了约 1.5 秒静音。字幕单独保存在同名 SRT 文件中，播放器没自动显示时请手动加载。
+
+## 数据会发到哪里？
+
+- 录后识别、字幕纠错、静音剪切都在本机完成。普通话模型可能听错人名、专业词和数字，发布前请核对。
+- Mac 在 macOS 14 及以上可以使用内置千问模型。系统支持 Apple 智能时优先使用系统模型。安卓离线版提供提纲模板。
+- 选用联网写稿时，点击「发送生成」才会把主题、要求和提示词发到你指定的 HTTPS 接口。密钥用于认证，应用不会保存密钥。请勿把密钥或私人录音贴到公开问题里。
+
+## 参与开发
+
+[构建与测试](docs/build.md) · [安卓详细说明](apps/koubo-android/README.md) · [第三方组件与许可](NOTICE.md)
+
+欢迎在 Issues 里反馈问题。请写明设备型号、系统版本、使用的版本和复现步骤。
+
+完整桌面版基于 [Capwise](https://github.com/joeseesun/capwise) 和 [Cap](https://github.com/CapSoftware/Cap)。桌面部分沿用 [上游许可](LICENSE)，安卓独立模块的原创代码采用 [Apache-2.0](apps/koubo-android/LICENSE)。
