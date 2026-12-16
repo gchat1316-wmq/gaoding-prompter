@@ -1,3 +1,5 @@
 *.patch -text whitespace=-blank-at-eol
 *.srt text eol=lf whitespace=-blank-at-eof
 *.sh text eol=lf
+docs/iphone/lib/vosk.js -text -diff
+docs/iphone/lib/media-codecs.js -text -diff

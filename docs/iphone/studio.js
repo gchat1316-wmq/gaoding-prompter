@@ -1,0 +1,642 @@
+import {
+  prepare,
+  follow,
+  recognize,
+  captions,
+  cuts,
+  map,
+  srt,
+  suggest,
+} from "./speech.js";
+import { record, decode, save, clipName, render } from "./media.js";
+const $ = (id) => document.getElementById(id),
+  cam = $("camera"),
+  reader = $("reader"),
+  panel = $("prompt"),
+  stage = $("stage");
+const sample =
+  "大家好，欢迎来到稿定。\n今天介绍录屏编辑。\n首先打开录制窗口。\n然后选择屏幕区域。\n最后保存视频文件。";
+const stat = (t) => ($("status").textContent = t);
+const get = (key, fallback) => {
+  try {
+    return localStorage.getItem("gd-" + key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+const store = (key, value) => {
+  try {
+    localStorage.setItem("gd-" + key, value);
+  } catch {
+    stat("暂时无法保存设置");
+  }
+};
+let toastTimer;
+function tell(text) {
+  const toast = $("toast");
+  (document.querySelector("dialog[open]") || document.body).append(toast);
+  toast.hidden = false;
+  toast.textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toast.hidden = true), 4200);
+}
+function warn(e) {
+  tell(
+    e?.name === "NotAllowedError"
+      ? "请允许使用相机和麦克风，并在 Safari 中打开"
+      : e?.message || "操作失败，请重试",
+  );
+}
+function click(id, action) {
+  $(id).onclick = async () => {
+    try {
+      await action();
+    } catch (e) {
+      warn(e);
+    }
+  };
+}
+const seconds = (t) =>
+  Math.floor(t / 60)
+    .toString()
+    .padStart(2, "0") +
+  ":" +
+  Math.floor(t % 60)
+    .toString()
+    .padStart(2, "0");
+const show = (id) => $(id).showModal();
+document
+  .querySelectorAll("[data-close]")
+  .forEach(
+    (button) => (button.onclick = () => button.closest("dialog").close()),
+  );
+click("help", () => show("guide"));
+click("settings", () => show("styler"));
+let lines = [],
+  current = 0,
+  speech = null,
+  auto = 0,
+  stream,
+  recording,
+  front = true,
+  clock,
+  wake,
+  loading = false,
+  working = false;
+function jump(i, animate = true) {
+  current = Math.max(0, Math.min(i, lines.length - 1));
+  Array.from(reader.children).forEach((node, j) =>
+    node.classList.toggle("active", current === j),
+  );
+  const selected = reader.children[current];
+  if (selected)
+    reader.scrollTo({
+      top: selected.offsetTop - reader.offsetTop,
+      behavior: animate ? "smooth" : "instant",
+    });
+  $("count").textContent = current + 1 + " / " + lines.length;
+}
+function setScript(text) {
+  lines = text
+    .split(/\n+|(?<=[。！？；])/u)
+    .flatMap((x) => x.trim().match(/.{1,23}/gu) || [])
+    .filter(Boolean);
+  if (!lines.length) lines = [sample.split("\n")[0]];
+  reader.replaceChildren(
+    ...lines.map((line, i) => {
+      const p = document.createElement("div");
+      p.textContent = line;
+      p.onclick = () => {
+        if (auto) stopAuto();
+        jump(i);
+      };
+      return p;
+    }),
+  );
+  jump(0, false);
+}
+function fit() {
+  const w = stage.clientWidth,
+    h = stage.clientHeight;
+  panel.style.cssText =
+    "left:12px;top:14px;width:" +
+    (w - 24) +
+    "px;height:" +
+    Math.max(110, Math.min(208, h * 0.34)) +
+    "px";
+  jump(current, false);
+}
+function drag(id, resize) {
+  const el = $(id);
+  el.onpointerdown = (e) => {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    const left = panel.offsetLeft,
+      top = panel.offsetTop,
+      width = panel.offsetWidth,
+      height = panel.offsetHeight;
+    const x = e.clientX,
+      y = e.clientY;
+    const clamp = (v, a, b) => Math.min(Math.max(a, v), b);
+    el.onpointermove = (m) => {
+      const dx = m.clientX - x,
+        dy = m.clientY - y;
+      if (resize) {
+        panel.style.width =
+          clamp(width + dx, 196, stage.clientWidth - left) + "px";
+        panel.style.height =
+          clamp(height + dy, 100, stage.clientHeight - top) + "px";
+      } else {
+        panel.style.left =
+          clamp(left + dx, 0, stage.clientWidth - width) + "px";
+        panel.style.top =
+          clamp(top + dy, 0, stage.clientHeight - height) + "px";
+      }
+    };
+    el.onlostpointercapture = () => {
+      el.onpointermove = null;
+      if (resize) jump(current, false);
+    };
+  };
+}
+drag("move", false);
+drag("size", true);
+for (const [id, unit, property] of [
+  ["font", "px", "--fontsize"],
+  ["opacity", "%", "--alpha"],
+  ["speed", " 字 / 分"],
+]) {
+  const field = $(id);
+  field.value = get(id, field.value);
+  field.oninput = () => {
+    $(id + "Out").textContent = field.value + unit;
+    store(id, field.value);
+    if (property)
+      stage.style.setProperty(
+        property,
+        id === "font" ? field.value + "px" : field.value / 100,
+      );
+  };
+  field.oninput();
+}
+setScript(get("text", sample));
+fit();
+new ResizeObserver(fit).observe(stage);
+click("fit", fit);
+click("reset", () => {
+  stopAuto();
+  jump(0);
+});
+click("write", () => {
+  stopAuto();
+  stopSpeech();
+  $("script").value = get("text", sample);
+  show("writer");
+});
+click("sample", () => {
+  $("script").value = sample;
+});
+click("saveText", () => {
+  const value = $("script").value.trim();
+  if (!value) return tell("请输入口播稿");
+  store("text", value);
+  setScript(value);
+  $("writer").close();
+});
+$("writer").onclose = () => ($("secret").value = "");
+click("adopt", () => {
+  $("script").value = $("draft").value;
+  $("draftBox").hidden = true;
+  $("writer").querySelector("details").open = false;
+});
+click("generate", async () => {
+  if (
+    !$("endpoint").value.startsWith("https://") ||
+    !$("topic").value.trim() ||
+    !$("model").value.trim()
+  )
+    return tell("请填主题、完整 HTTPS 地址和模型名");
+  const url = new URL($("endpoint").value);
+  if (url.username || url.password) return tell("请勿在网址中填写账号或密钥");
+  const key = $("secret").value;
+  $("generate").disabled = true;
+  $("generate").textContent = "正在写稿…";
+  const ctrl = new AbortController(),
+    timer = setTimeout(() => ctrl.abort(), 75000);
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      redirect: "error",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal: ctrl.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(key ? { Authorization: "Bearer " + key } : {}),
+      },
+      body: JSON.stringify({
+        model: $("model").value,
+        stream: false,
+        messages: [
+          {
+            role: "system",
+            content:
+              "写一段可以直接朗读的中文口播稿，短句换行，不要标题、分镜或编造事实。",
+          },
+          { role: "user", content: $("topic").value },
+        ],
+      }),
+    });
+    if (!r.ok) return tell("接口返回 " + r.status + "，请检查配置");
+    const text = (await r.json()).choices?.[0]?.message?.content?.trim();
+    if (!text || text.length > 10000) return tell("接口未返回有效短稿");
+    $("draft").value = text;
+    $("draftBox").hidden = false;
+    $("draft").focus();
+  } catch {
+    tell("请检查网络和接口的浏览器跨域设置");
+  } finally {
+    clearTimeout(timer);
+    $("generate").disabled = false;
+    $("generate").textContent = "发送生成";
+  }
+});
+function stopAuto() {
+  clearTimeout(auto);
+  auto = 0;
+  $("play").textContent = "匀速排练";
+  if (!speech) $("mode").textContent = "手动提词";
+}
+function startAuto() {
+  function step() {
+    auto = setTimeout(
+      () => {
+        if (current >= lines.length - 1) {
+          stopAuto();
+          return;
+        }
+        jump(current + 1);
+        step();
+      },
+      Math.max(800, (lines[current].length * 60000) / Number($("speed").value)),
+    );
+  }
+  stopSpeech();
+  if (current === lines.length - 1) jump(0);
+  $("play").textContent = "暂停滚动";
+  $("mode").textContent = "匀速滚动";
+  step();
+}
+click("play", () => (auto ? stopAuto() : startAuto()));
+function stopSpeech() {
+  if (!speech) return;
+  const { mic, context, processor, source, recognizer } = speech;
+  speech = null;
+  processor.onaudioprocess = null;
+  processor.disconnect();
+  source.disconnect();
+  recognizer.remove();
+  context.close();
+  if (mic !== stream) mic.getTracks().forEach((t) => t.stop());
+  $("voice").classList.remove("on");
+  $("mode").textContent = "手动提词";
+  stat("已暂停语音跟读");
+}
+function lock(yes) {
+  loading = yes;
+  for (const i of ["voice", "write", "switch", "shutter", "play", "edit"])
+    $(i).disabled = yes;
+}
+async function startSpeech() {
+  stopAuto();
+  lock(true);
+  let mic, context;
+  try {
+    stat("首次加载普通话模型约 48 MB，请稍候…");
+    context = new AudioContext();
+    await context.resume();
+    mic =
+      stream || (await navigator.mediaDevices.getUserMedia({ audio: true }));
+    const model = await prepare();
+    if (document.hidden) throw new Error("请回到前台重新开启跟读");
+    const recognizer = new model.KaldiRecognizer(context.sampleRate);
+    const tracker = follow(
+      lines,
+      () => current,
+      (i) => jump(i),
+    );
+    const listen = (m) => {
+      if (speech?.recognizer === recognizer)
+        tracker(m.result.text || m.result.partial || "");
+    };
+    recognizer.on("result", listen);
+    recognizer.on("partialresult", listen);
+    recognizer.on("error", () => {
+      if (speech?.recognizer === recognizer) {
+        stopSpeech();
+        tell("识别中断，请重新开启");
+      }
+    });
+    const source = context.createMediaStreamSource(mic),
+      processor = context.createScriptProcessor(4096, 1, 1);
+    processor.onaudioprocess = (e) => recognizer.acceptWaveform(e.inputBuffer);
+    source.connect(processor);
+    processor.connect(context.destination);
+    speech = { mic, context, source, processor, recognizer };
+    $("mode").textContent = "语音跟读";
+    $("voice").classList.add("on");
+    stat("正在听 · 停顿时稿子会等你");
+  } catch (e) {
+    if (mic && mic !== stream) mic.getTracks().forEach((t) => t.stop());
+    context?.close();
+    stat("可切换为匀速排练");
+    throw e;
+  } finally {
+    lock(false);
+    if (recording) live(true);
+  }
+}
+click("voice", () => (speech ? stopSpeech() : startSpeech()));
+function demo() {
+  cam.srcObject = null;
+  cam.src = "demo.mp4";
+  cam.loop = true;
+  cam.muted = true;
+  cam.style.transform = "";
+  cam.load();
+  $("source").textContent = "演示画面";
+  $("switch").querySelector("span").textContent = "打开镜头";
+}
+function closeCamera() {
+  stopSpeech();
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null;
+  demo();
+}
+async function camera(change) {
+  if (!navigator.mediaDevices?.getUserMedia)
+    throw new Error("请在 Safari 中通过 HTTPS 打开");
+  const followAgain = !!speech;
+  stopSpeech();
+  if (change && stream) front = !front;
+  closeCamera();
+  lock(true);
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: front ? "user" : "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 },
+      },
+      audio: true,
+    });
+    if (document.hidden) {
+      closeCamera();
+      throw new Error("请返回页面打开镜头");
+    }
+    cam.removeAttribute("src");
+    cam.srcObject = stream;
+    cam.muted = true;
+    cam.loop = false;
+    cam.style.transform = front ? "scaleX(-1)" : "";
+    await cam.play();
+    $("switch").querySelector("span").textContent = "切换镜头";
+    $("source").textContent = front ? "前置镜头" : "后置镜头";
+    stat("点红键录像 · 提词文字不会录进画面");
+  } catch (e) {
+    closeCamera();
+    throw e;
+  } finally {
+    lock(false);
+  }
+  if (followAgain) await startSpeech();
+}
+click("switch", () => camera(true));
+function live(yes) {
+  document.body.classList.toggle("live", yes);
+  $("shutter").ariaLabel = yes ? "停止录像" : "开始录像";
+  for (const id of ["write", "edit", "switch", "help", "voice"])
+    $(id).disabled = yes;
+  $("switch").hidden = yes;
+  if (!yes) {
+    clearInterval(clock);
+    $("time").textContent = "00:00";
+    wake?.release().catch(() => {});
+  }
+}
+function stopRecording() {
+  if (recording?.recorder.state === "recording") recording.recorder.stop();
+}
+click("shutter", async () => {
+  if (recording) {
+    stopRecording();
+    return;
+  }
+  if (!stream) await camera(false);
+  if (!stream?.active) return;
+  recording = record(stream);
+  live(true);
+  const start = performance.now();
+  navigator.wakeLock
+    ?.request("screen")
+    .then((w) => {
+      if (recording) wake = w;
+      else w.release();
+    })
+    .catch(() => {});
+  stat("录制中 · 最长 3 分钟 · 请保持页面在前台");
+  clock = setInterval(() => {
+    const t = (performance.now() - start) / 1000;
+    $("time").textContent = seconds(t);
+    if (t >= 180) stopRecording();
+  }, 250);
+  try {
+    const blob = await recording.result;
+    openMedia(blob);
+    show("editor");
+  } finally {
+    recording = null;
+    live(false);
+    stopAuto();
+    closeCamera();
+    stat("本次录制已结束，关闭网页前请保存");
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stopAuto();
+    stopRecording();
+    if (!recording) closeCamera();
+  }
+});
+window.addEventListener("pagehide", () => {
+  stopRecording();
+  closeCamera();
+});
+let original = null,
+  url,
+  pcm,
+  rows = [],
+  gaps = [],
+  file,
+  filename;
+const review = $("review"),
+  tools = $("tools");
+function update() {
+  if (!pcm) return;
+  gaps = $("trim").checked ? cuts(pcm, rows, Number($("gap").value)) : [];
+  const duration = pcm.length / 16000;
+  $("report").textContent =
+    rows.length +
+    " 句 · 剪 " +
+    gaps.length +
+    " 处 · " +
+    duration.toFixed(1) +
+    " → " +
+    map(duration, gaps).toFixed(1) +
+    " 秒";
+  file = null;
+  $("outputs").hidden = true;
+  $("render").textContent = gaps.length ? "生成剪后视频" : "使用原片时长";
+}
+function openMedia(blob) {
+  if (url) URL.revokeObjectURL(url);
+  original = blob;
+  url = URL.createObjectURL(blob);
+  review.src = url;
+  review.load();
+  pcm = file = null;
+  rows = [];
+  $("media").hidden = false;
+  tools.hidden = true;
+  $("outputs").hidden = true;
+}
+click("edit", () => {
+  stopAuto();
+  closeCamera();
+  show("editor");
+});
+$("editor").onclose = () => review.pause();
+$("editor").oncancel = (e) => {
+  if (working) e.preventDefault();
+};
+click("choose", () => $("picker").click());
+$("picker").onchange = (e) => {
+  const file = e.target.files[0];
+  if (file) openMedia(file);
+  e.target.value = "";
+};
+click("demo", async () => {
+  const r = await fetch("demo.mp4");
+  if (r.ok) openMedia(await r.blob());
+  else tell("样片加载失败");
+});
+click("original", () => save(original, clipName(original)));
+function busy(yes) {
+  working = yes;
+  $("editor")
+    .querySelectorAll("button,textarea,select,input")
+    .forEach((e) => (e.disabled = yes));
+  review.controls = !yes;
+}
+function display() {
+  $("cues").replaceChildren(
+    ...rows.map((c) => {
+      const box = document.createElement("div"),
+        b = document.createElement("button"),
+        field = document.createElement("textarea");
+      b.textContent = seconds(c.start);
+      b.onclick = () => {
+        review.currentTime = c.start;
+        review.play().catch(warn);
+      };
+      field.value = c.text;
+      field.rows = 2;
+      field.setAttribute("aria-label", "修改 " + b.textContent + " 字幕");
+      field.oninput = () => (c.text = field.value);
+      box.append(b, field);
+      return box;
+    }),
+  );
+}
+click("analyze", async () => {
+  if (original.size > 250 * 1024 * 1024 || review.duration > 181)
+    return tell("请先选择 3 分钟、250 MB 以内的视频");
+  if (rows.length && !confirm("重新识别会替换已修改的字幕，继续吗？")) return;
+  busy(true);
+  review.pause();
+  try {
+    $("analyze").textContent = "读取声音…";
+    const sound = await decode(original).catch(() => {
+      throw new Error("无法解码音轨，请换一段有声音的短视频");
+    });
+    $("analyze").textContent = "加载模型…";
+    const model = await prepare();
+    $("analyze").textContent = "识别中…";
+    const words = await recognize(model, sound);
+    pcm = sound;
+    rows = captions(words, sound.length / 16000);
+    tools.hidden = false;
+    display();
+    update();
+    if (!rows.length) tell("未识别到普通话，仍可剪静音");
+  } finally {
+    busy(false);
+    $("analyze").textContent = "生成字幕";
+  }
+});
+$("trim").onchange = $("gap").onchange = update;
+click("correct", () => {
+  const script = get("text", sample);
+  const changes = rows
+    .map((c) => [c, suggest(c.text, script)])
+    .filter(([c, t]) => c.text !== t);
+  if (!changes.length)
+    return tell("没有明确的近似句，请手动核对或先保存对应原稿");
+  if (
+    confirm(
+      changes
+        .slice(0, 12)
+        .map(([c, t]) => c.text + "\n→ " + t)
+        .join("\n\n") +
+        "\n\n应用这 " +
+        Math.min(12, changes.length) +
+        " 处修改？",
+    )
+  ) {
+    changes.slice(0, 12).forEach(([c, t]) => (c.text = t));
+    display();
+  }
+});
+function downloadText(cuts, name) {
+  const text = srt(rows, cuts);
+  if (!text) return tell("暂无字幕可保存");
+  return save(
+    new Blob([text], { type: "application/x-subrip" }),
+    name + ".srt",
+  );
+}
+click("srt", () => downloadText([], "稿定-原片"));
+click("render", async () => {
+  busy(true);
+  review.pause();
+  try {
+    file = await render(
+      original,
+      pcm.length / 16000,
+      gaps,
+      (p) => ($("render").textContent = "保持前台 · " + p + "%"),
+    );
+    filename = clipName(file);
+    $("outputs").hidden = false;
+    $("outputs").scrollIntoView({ block: "nearest" });
+  } finally {
+    busy(false);
+    $("render").textContent = "重新生成";
+  }
+});
+click("movie", () => save(file, filename));
+click("titles", () => downloadText(gaps, filename.split(".")[0]));
+if ("serviceWorker" in navigator)
+  navigator.serviceWorker.register("./worker.js").catch(() => {});

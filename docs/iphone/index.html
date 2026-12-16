@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#101516" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>稿定 · 口播相机</title>
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="apple-touch-icon" href="icon.png" />
+    <link rel="manifest" href="app.webmanifest" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <strong
+          ><svg width="29" height="28" viewBox="0 0 32 32">
+            <path d="M3 13v6m6-12v18m7-14v10M23 4v24m6-15v6" /></svg
+          >稿定</strong
+        >
+        <time id="time">00:00</time>
+        <button id="help" aria-label="使用帮助">
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9 9a3 3 0 1 1 4 2.9q-1 .4-1 2m0 3v.2" />
+          </svg>
+        </button>
+      </header>
+      <section id="stage">
+        <video
+          id="camera"
+          poster="poster.jpg"
+          playsinline
+          muted
+          loop
+          preload="metadata"
+          src="demo.mp4"
+        ></video>
+        <div id="prompt">
+          <div id="move">
+            <span id="mode">手动提词</span><i></i><span id="count"></span>
+          </div>
+          <div id="reader"></div>
+          <div id="size" aria-label="拖动缩放"></div>
+        </div>
+        <div id="lens">
+          <button id="switch">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M4 10a8 8 0 0 1 14-4l2 2m0-5v5h-5m5 6a8 8 0 0 1-14 4l-2-2m0 5v-5h5"
+              /></svg
+            ><span>打开镜头</span></button
+          ><span id="source">演示画面</span>
+        </div>
+      </section>
+      <div id="status" role="status">拖动顶部移动提词窗 · 右下角调整大小</div>
+      <nav>
+        <button id="write">
+          <svg viewBox="0 0 24 24">
+            <path d="M13 5H4v16h16v-9M10 15l4-1 8-9-3-3-9 9z" /></svg
+          >写稿
+        </button>
+        <button id="voice">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 10v4m5-9v14m4-11v8m5-13v18m4-11v4" /></svg
+          >语音跟读
+        </button>
+        <button id="settings">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M9 4v6m6 4v6" /></svg
+          >样式
+        </button>
+        <button id="reset">
+          <svg viewBox="0 0 24 24"><path d="M4 5v14m15-14L8 12l11 7z" /></svg
+          >回开头
+        </button>
+      </nav>
+      <footer>
+        <button id="play">匀速排练</button
+        ><button aria-label="开始录像" id="shutter"><i></i></button
+        ><button id="edit">剪辑</button>
+      </footer>
+    </main>
+    <dialog id="writer">
+      <div class="bar">
+        <h2>口播稿</h2>
+        <button data-close>取消</button>
+      </div>
+      <textarea
+        id="script"
+        rows="8"
+        maxlength="10000"
+        placeholder="写下要说的话，每行一句"
+      ></textarea>
+      <details>
+        <summary>AI 写稿</summary>
+        <p>
+          仅向你指定的 HTTPS 接口发送写稿要求。需要支持浏览器跨域请求的 Chat
+          Completions 接口。密钥不保存，建议使用临时密钥。
+        </p>
+        <textarea
+          id="topic"
+          rows="3"
+          placeholder="主题、要点、时长和语气"
+        ></textarea>
+        <input
+          id="endpoint"
+          type="url"
+          placeholder="https://…/v1/chat/completions"
+        />
+        <input id="model" placeholder="模型名" />
+        <input
+          id="secret"
+          type="password"
+          autocomplete="off"
+          placeholder="临时 API Key（选填）"
+        />
+        <button id="generate">发送生成</button>
+        <div hidden id="draftBox">
+          <textarea id="draft" rows="5"></textarea
+          ><button id="adopt">采用草稿</button>
+        </div>
+      </details>
+      <div class="pair">
+        <button id="sample">示例稿</button
+        ><button class="solid" id="saveText">保存并提词</button>
+      </div>
+    </dialog>
+    <dialog id="styler">
+      <div class="bar">
+        <h2>提词样式</h2>
+        <button data-close>完成</button>
+      </div>
+      <label
+        >文字大小 <output id="fontOut"></output
+        ><input type="range" id="font" min="16" max="48" value="24"
+      /></label>
+      <label
+        >背景不透明度 <output id="opacityOut"></output
+        ><input type="range" id="opacity" min="0" max="95" value="56"
+      /></label>
+      <label
+        >匀速滚动 <output id="speedOut"></output
+        ><input
+          type="range"
+          id="speed"
+          min="60"
+          max="420"
+          step="10"
+          value="190"
+      /></label>
+      <button id="fit">恢复提词窗位置</button>
+    </dialog>
+    <dialog id="guide">
+      <div class="bar">
+        <h2>第一次用稿定</h2>
+        <button data-close>完成</button>
+      </div>
+      <h3>01　让文字跟着你读</h3>
+      <p>
+        点「写稿」粘贴文案。点「语音跟读」允许麦克风，首次下载约 48 MB
+        的中文识别组件。你可以停顿、回读，也可以直接点一句重新定位。
+      </p>
+      <h3>02　开始录制</h3>
+      <p>
+        点「打开镜头」授权相机，按红键录像。提词窗不会录入成片。录制中保持屏幕亮起，不要切换应用。先试录十秒，检查声音。
+      </p>
+      <h3>03　保存到手机</h3>
+      <p>
+        「剪辑」可以导入视频、生成字幕、按稿纠错和剪静音。录像和字幕只在当前页面中处理，关闭页面前记得保存到「文件」或相册。
+      </p>
+      <h3>添加到主屏幕</h3>
+      <p>在 iPhone Safari 打开本页，点分享，再选「添加到主屏幕」。</p>
+      <a
+        href="https://github.com/gchat1316-wmq/gaoding-prompter"
+        target="_blank"
+        rel="noopener"
+        >GitHub · 开源项目与使用说明 ↗</a
+      >
+    </dialog>
+    <dialog id="editor">
+      <div class="bar">
+        <h2>字幕与剪辑</h2>
+        <button data-close>完成</button>
+      </div>
+      <div id="selectMedia" class="pair">
+        <button id="choose">从手机导入</button
+        ><button id="demo">试用样片</button>
+      </div>
+      <input id="picker" hidden type="file" accept="video/*" />
+      <div id="media" hidden>
+        <video id="review" playsinline controls preload="metadata"></video>
+        <div class="pair">
+          <button id="original">保存原片</button
+          ><button id="analyze" class="solid">生成字幕</button>
+        </div>
+        <div id="tools" hidden>
+          <div id="report"></div>
+          <div class="pair">
+            <label><input type="checkbox" id="trim" checked /> 剪掉静音</label
+            ><select id="gap" aria-label="最短静音">
+              <option value=".6">至少 0.6 秒</option>
+              <option value=".9" selected>至少 0.9 秒</option>
+              <option value="1.5">至少 1.5 秒</option>
+            </select>
+          </div>
+          <div class="pair">
+            <button id="correct">按稿纠错</button
+            ><button id="srt">原片 SRT</button>
+          </div>
+          <div id="cues"></div>
+          <button class="solid" id="render">生成剪后视频</button>
+          <div class="pair" id="outputs" hidden>
+            <button id="movie">保存成片</button
+            ><button id="titles">成片 SRT</button>
+          </div>
+        </div>
+      </div>
+      <p>
+        建议先用 3
+        分钟内的普通话短视频。字幕与视频单独保存，刷新前请导出。首次识别需下载约
+        48 MB 的离线组件。
+      </p>
+    </dialog>
+    <div id="toast" role="alert" hidden></div>
+    <script type="module" src="studio.js"></script>
+  </body>
+</html>
