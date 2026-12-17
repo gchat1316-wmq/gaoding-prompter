@@ -1,4 +1,4 @@
-const cacheName = "gaoding-iphone-040a";
+const cacheName = "gaoding-iphone-050a";
 const files = [
   "./",
   "./index.html",

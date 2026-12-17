@@ -27,6 +27,7 @@
           >稿定</strong
         >
         <time id="time">00:00</time>
+        <button id="visibility" aria-pressed="true">隐藏提词</button>
         <button id="help" aria-label="使用帮助">
           <svg viewBox="0 0 24 24">
             <circle cx="12" cy="12" r="9" />
@@ -44,6 +45,7 @@
           preload="metadata"
           src="demo.mp4"
         ></video>
+        <canvas id="view" hidden></canvas>
         <div id="prompt">
           <div id="move">
             <span id="mode">手动提词</span><i></i><span id="count"></span>
@@ -61,6 +63,22 @@
           ><span id="source">演示画面</span>
         </div>
       </section>
+      <div id="format">
+        <button id="selectLens">相机</button>
+        <select id="aspect" aria-label="画幅比例">
+          <option>9:16</option>
+          <option>16:9</option>
+          <option>3:4</option>
+          <option>4:3</option>
+          <option>1:1</option>
+          <option>6:7</option>
+          <option>7:6</option>
+          <option>原比例</option>
+        </select>
+        <button id="look">原生</button>
+        <button id="zoom">1×</button>
+        <button id="library">台词库</button>
+      </div>
       <div id="status" role="status">拖动顶部移动提词窗 · 右下角调整大小</div>
       <nav>
         <button id="write">
@@ -88,6 +106,49 @@
         ><button id="edit">剪辑</button>
       </footer>
     </main>
+    <dialog id="chooser">
+      <div class="bar">
+        <h2>选择相机</h2>
+        <button data-close>仅排练</button>
+      </div>
+      <div id="sides">
+        <button id="front" class="on">前置</button
+        ><button id="back">后置</button>
+      </div>
+      <button class="option" id="natural">
+        <b>原生相机</b><small>原色拍摄 · 默认竖屏 9:16</small>
+      </button>
+      <button class="option" id="beauty">
+        <b>美颜相机</b><small>柔化和提亮 · 效果随视频保存</small>
+      </button>
+      <button class="option" id="browse">
+        <b>台词库</b><small>新建、搜索或导入文本</small>
+      </button>
+      <p>打开镜头时才需要授权。也可以点「仅排练」，在剪辑里试用样片。</p>
+    </dialog>
+    <dialog id="scripts">
+      <div class="bar">
+        <h2>台词库</h2>
+        <button data-close>返回</button>
+      </div>
+      <div id="additions">
+        <button id="create" class="solid">新建台词</button
+        ><button id="loadText">导入文本</button
+        ><input
+          type="file"
+          hidden
+          id="textPicker"
+          accept=".txt,.md,text/plain"
+        />
+      </div>
+      <input
+        type="search"
+        id="search"
+        placeholder="搜索台词"
+        aria-label="搜索台词"
+      />
+      <div id="entries"></div>
+    </dialog>
     <dialog id="writer">
       <div class="bar">
         <h2>口播稿</h2>

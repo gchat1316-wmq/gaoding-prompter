@@ -58,9 +58,13 @@ final class Editing {
   }
 
   void analyze() throws Exception {
+    analyze(true);
+  }
+
+  void analyze(boolean movie) throws Exception {
     MediaExtractor video = new MediaExtractor();
     try {
-      MediaFormat format = select(video, "video/");
+      MediaFormat format = select(video, movie ? "video/" : "audio/");
       duration = format.getLong(MediaFormat.KEY_DURATION);
       rotation = format.getInteger(MediaFormat.KEY_ROTATION, 0);
       if (duration <= 0 || duration > 3600000000L) throw new IOException("请选择 1 小时以内的口播视频");

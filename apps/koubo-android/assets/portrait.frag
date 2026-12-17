@@ -5,10 +5,11 @@ uniform samplerExternalOES feed;
 uniform sampler2D backdrop;
 uniform sampler2D alphaMap;
 uniform mat4 transform;
-uniform vec2 stepSize;
+uniform vec2 stepSize, crop;
 uniform int rotation, grade, scene, mirror, raw;
 uniform float beauty, light, amount;
 vec3 source(vec2 p) {
+  p = (p-0.5)*crop+0.5;
   if (mirror == 1) p.x = 1.0-p.x;
   if (rotation == 90) p = vec2(p.y,1.0-p.x);
   if (rotation == 180) p = 1.0-p;

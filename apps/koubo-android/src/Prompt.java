@@ -153,6 +153,10 @@ final class Prompt extends View {
         offset = flow.getLineStart(flow.getLineForVertical((int) y));
       }
     }
+    if (!floating && owner.hidden) {
+      if (run && !voice && y < lineY(flow.getLineCount() - 1)) postInvalidateOnAnimation();
+      return;
+    }
     paint.setColor(Color.argb(opacity * 255 / 100, 9, 16, 21));
     c.drawRoundRect(0, 0, w, h, dp(18), dp(18), paint);
     float cue = dp(36) + (h - dp(70)) * .31f;
@@ -231,6 +235,7 @@ final class Prompt extends View {
 
   @Override
   public boolean onTouchEvent(MotionEvent e) {
+    if (!floating && owner.hidden) return false;
     float x = e.getX(), v = e.getY();
     switch (e.getActionMasked()) {
       case MotionEvent.ACTION_DOWN:

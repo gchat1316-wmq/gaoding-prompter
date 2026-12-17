@@ -1,15 +1,19 @@
 import AVKit
 import SwiftUI
 import UniformTypeIdentifiers
+import Vision
 
 let accent = Color(red: 0.46, green: 0.95, blue: 0.8)
 
 @main struct GaodingApp: App {
-  var body: some Scene { WindowGroup { StudioView().tint(accent).preferredColorScheme(.dark) } }
+  var body: some Scene { WindowGroup { DeskView() } }
 }
 
 struct StudioView: View {
-  @StateObject private var phone = Mobile()
+  @ObservedObject var phone: Mobile
+  var exit: () -> Void
+  @AppStorage("hidden") private var hidden = false
+  @AppStorage("fullHD") private var fullHD = false
   @Environment(\.scenePhase) var phase
   @State private var sheet = 0
   @State private var pace = false
@@ -92,7 +96,26 @@ struct StudioView: View {
   var body: some View {
     VStack(spacing: 10) {
       HStack {
-        Label("稿定", systemImage: "waveform").font(.title2.bold()).foregroundStyle(accent)
+        Button {
+          pace = false
+          phone.shut()
+          exit()
+        } label: {
+          Label("首页", systemImage: "chevron.left")
+        }.disabled(phone.recording || phone.working)
+        Menu {
+          ForEach(Framing.labels.indices, id: \.self) { i in
+            Button(Framing.labels[i]) { phone.framing.index = i }
+          }
+          Divider()
+          Button(fullHD ? "改用 720p 源" : "优先使用 1080p 源") {
+            fullHD.toggle()
+            if phone.active { phone.open() }
+          }
+        } label: {
+          Text(Framing.labels[phone.framing.index] + " ▾").padding(8).background(
+            .thinMaterial, in: Capsule())
+        }.disabled(phone.recording || phone.working)
         Spacer()
         if phone.recording {
           Text(phone.started, style: .timer).monospacedDigit().foregroundStyle(.red)
@@ -115,9 +138,21 @@ struct StudioView: View {
               Spacer().frame(height: 48)
             }.foregroundStyle(.secondary).frame(maxWidth: .infinity)
           }
-          prompter(g.size)
+          prompter(g.size).opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).accessibilityHidden(
+            hidden)
         }.clipShape(RoundedRectangle(cornerRadius: 22))
       }
+      HStack {
+        Button(hidden ? "显示提词" : "隐藏提词") { hidden.toggle() }
+        Spacer()
+        Button("原生") { phone.preset(false) }.foregroundStyle(
+          phone.look.beauty + phone.look.light == 0 ? accent : .white)
+        Button("美颜") { phone.preset(true) }.foregroundStyle(
+          phone.look.beauty + phone.look.light > 0 ? accent : .white)
+        Button(phone.framing.zoom == 1 ? "1×" : phone.framing.zoom == 1.5 ? "1.5×" : "2×") {
+          phone.framing.zoom = phone.framing.zoom == 1 ? 1.5 : phone.framing.zoom == 1.5 ? 2 : 1
+        }
+      }.font(.subheadline).buttonStyle(.bordered)
       Text(phone.status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
       HStack {
         tools("写稿", "square.and.pencil") {
@@ -172,7 +207,8 @@ struct StudioView: View {
       }
       .sheet(isPresented: Binding(get: { sheet > 0 }, set: { if !$0 { sheet = 0 } })) {
         if sheet == 1 {
-          WriteView(phone: phone)
+          WriteView(
+            phone: phone, entry: Manuscript(id: phone.selected ?? UUID(), text: phone.script))
         } else if sheet == 4 {
           ClipView(phone: phone)
         } else if sheet == 2 {
@@ -212,6 +248,7 @@ struct StudioView: View {
 
 struct WriteView: View {
   @ObservedObject var phone: Mobile
+  let entry: Manuscript
   @Environment(\.dismiss) var dismiss
   @State var text = ""
   @State var theme = ""
@@ -261,11 +298,311 @@ struct WriteView: View {
           ToolbarItem(placement: .cancellationAction) { Button("返回") { dismiss() } }
           ToolbarItem(placement: .confirmationAction) {
             Button("保存") {
-              phone.script = String(text.prefix(10000))
+              phone.save(text, id: entry.id)
               dismiss()
             }.disabled(Caption.plain(text).isEmpty || text.count > 10000)
           }
         }
-    }.onAppear { text = phone.script }
+    }.onAppear { text = entry.text }
+  }
+}
+
+struct DeskView: View {
+  @StateObject private var phone = Mobile()
+  @State private var tab = 0
+  @State private var camera = false
+  @State private var chooser = true
+  @State private var editor: Manuscript?
+  @State private var clip = false
+  @State private var search = ""
+  @State private var pasted = ""
+  @State private var files = [URL]()
+  @State private var importing = false
+  @State private var types: [UTType] = [.plainText]
+  @State private var pending = false
+  @State private var notice = ""
+  @State private var deletion: Manuscript?
+  @AppStorage("front") var front = true
+  @AppStorage("hidden") var hidden = false
+  let brand = Color(red: 0.03, green: 0.4, blue: 0.36)
+  var body: some View {
+    Group {
+      if camera {
+        StudioView(phone: phone) {
+          camera = false
+          tab = 0
+        }.tint(accent).preferredColorScheme(.dark)
+      } else {
+        NavigationStack {
+          Group {
+            switch tab {
+            case 1: works
+            case 3: copyPage
+            case 4: profile
+            default: home
+            }
+          }.navigationTitle(["稿定 · 台词库", "作品", "拍摄", "文案", "我的"][tab])
+            .safeAreaInset(edge: .bottom) {
+              HStack {
+                nav(0, "首页", "house.fill")
+                nav(1, "作品", "film")
+                nav(2, "拍摄", "plus.circle.fill")
+                nav(3, "文案", "doc.text")
+                nav(4, "我的", "person.fill")
+              }.padding(.horizontal, 10).padding(.vertical, 8).background(.bar)
+            }
+        }.tint(brand).preferredColorScheme(.light)
+      }
+    }
+    .sheet(isPresented: $chooser) {
+      NavigationStack {
+        VStack(spacing: 18) {
+          Picker("镜头", selection: $front) {
+            Text("前置").tag(true)
+            Text("后置").tag(false)
+          }.pickerStyle(.segmented)
+          start("原生相机", "原色拍摄，关闭美颜、滤镜和背景", "camera", false)
+          start("美颜相机", "自然磨皮与提亮，强度可调", "sparkles", true)
+          Button("仅排练，不开镜头") {
+            chooser = false
+            camera = true
+            hidden = false
+          }
+          Spacer(minLength: 0)
+        }.padding().navigationTitle("选择相机")
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("返回首页") { chooser = false } }
+          }
+      }.tint(brand).presentationDetents([.height(450), .large]).presentationDragIndicator(.visible)
+    }
+    .sheet(item: $editor) { m in
+      WriteView(phone: phone, entry: m).tint(brand).onDisappear {
+        if phone.library.contains(where: { $0.id == m.id }) {
+          tab = 0
+          search = ""
+        }
+      }
+    }
+    .sheet(isPresented: $clip, onDismiss: reload) { ClipView(phone: phone).tint(brand) }
+    .fileImporter(isPresented: $importing, allowedContentTypes: types) { result in
+      do {
+        let url = try result.get()
+        extract(url)
+      } catch { notice = error.localizedDescription }
+    }
+    .alert(
+      "删除这篇台词？", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+      presenting: deletion
+    ) { item in
+      Button("删除", role: .destructive) { phone.remove(item) }
+      Button("取消", role: .cancel) {}
+    }
+  }
+  func start(_ title: String, _ hint: String, _ icon: String, _ beauty: Bool) -> some View {
+    Button {
+      chooser = false
+      camera = true
+      phone.start(front: front, beauty: beauty)
+    } label: {
+      HStack(spacing: 16) {
+        Image(systemName: icon).font(.title2).frame(width: 36)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(title).font(.headline)
+          Text(hint).font(.caption).foregroundStyle(.secondary)
+        }
+        Spacer()
+        Image(systemName: "chevron.right").font(.caption)
+      }.padding().background(brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+    }
+  }
+  func nav(_ n: Int, _ name: String, _ image: String) -> some View {
+    Button {
+      if n == 2 { chooser = true } else { tab = n }
+    } label: {
+      VStack(spacing: 3) {
+        Image(systemName: image).font(n == 2 ? .title : .title3)
+        Text(name).font(.caption)
+      }
+      .foregroundStyle(n == tab || n == 2 ? brand : Color.secondary).frame(
+        maxWidth: .infinity, minHeight: 50
+      )
+      .background(n == tab ? brand.opacity(0.09) : .clear, in: Capsule())
+    }
+  }
+  var home: some View {
+    List {
+      Button {
+        editor = Manuscript(text: "")
+      } label: {
+        Label("新建台词", systemImage: "square.and.pencil").font(.headline).padding(.vertical, 8)
+      }
+      ForEach(
+        phone.library.filter { search.isEmpty || $0.text.localizedCaseInsensitiveContains(search) }
+      ) { m in
+        VStack(alignment: .leading, spacing: 8) {
+          Button {
+            editor = m
+          } label: {
+            VStack(alignment: .leading, spacing: 6) {
+              Text(String(m.text.prefix(while: { !$0.isNewline }))).font(.headline).lineLimit(1)
+              Text(m.text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+          }.buttonStyle(.plain)
+          HStack {
+            Text("\(m.text.count) 字 · " + m.date.formatted(date: .numeric, time: .shortened)).font(
+              .caption
+            ).foregroundStyle(.secondary)
+            Spacer()
+            Button("开始提词") {
+              phone.select(m)
+              hidden = false
+              chooser = true
+            }.buttonStyle(.bordered).controlSize(.small)
+          }
+        }.padding(.vertical, 6).swipeActions { Button("删除", role: .destructive) { deletion = m } }
+      }
+    }.searchable(text: $search, prompt: "搜索标题或正文")
+      .toolbar {
+        ToolbarItem(placement: .primaryAction) {
+          Button("导入") {
+            tab = 3
+            pick(.plainText)
+          }
+        }
+      }
+  }
+  func reload() {
+    let fm = FileManager.default
+    let folder = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    let contents =
+      (try? fm.contentsOfDirectory(
+        at: folder, includingPropertiesForKeys: [.contentModificationDateKey],
+        options: .skipsHiddenFiles)) ?? []
+    func date(_ url: URL) -> Date {
+      (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        ?? .distantPast
+    }
+    files = contents.filter { ["mov", "mp4", "m4v"].contains($0.pathExtension.lowercased()) }.sorted
+    { date($0) > date($1) }
+  }
+  var works: some View {
+    List {
+      Button("导入视频与字幕剪辑") {
+        phone.last = nil
+        clip = true
+      }
+      if files.isEmpty { Text("录制的作品会保存在这里").foregroundStyle(.secondary) }
+      ForEach(files, id: \.self) { url in
+        VStack(alignment: .leading, spacing: 10) {
+          Text(url.lastPathComponent).font(.headline)
+          HStack {
+            Button("播放与剪辑") {
+              phone.last = url
+              clip = true
+            }
+            Spacer()
+            ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
+            let sub = url.deletingPathExtension().appendingPathExtension("srt")
+            if FileManager.default.fileExists(atPath: sub.path) {
+              ShareLink(item: sub) { Text("字幕") }
+            }
+          }.buttonStyle(.borderless)
+        }
+      }
+    }.onAppear(perform: reload)
+  }
+  var copyPage: some View {
+    Form {
+      Section("粘贴分享文案") {
+        TextField("粘贴分享内容，自动移除网址", text: $pasted, axis: .vertical).lineLimit(3...6)
+        Button("整理成台词") {
+          draft(
+            pasted.replacingOccurrences(of: "https?://\\S+", with: "", options: .regularExpression))
+        }
+      }
+      Section("从文件提取") {
+        Button {
+          pick(.audio)
+        } label: {
+          Label("音频提取文案", systemImage: "waveform")
+        }
+        Button {
+          pick(.movie)
+        } label: {
+          Label("视频提取文案", systemImage: "film")
+        }
+        Button {
+          pick(.image)
+        } label: {
+          Label("图片识别文字", systemImage: "text.viewfinder")
+        }
+        Button {
+          pick(.plainText)
+        } label: {
+          Label("导入纯文本文档", systemImage: "doc.text")
+        }
+      }
+      if pending { ProgressView("正在本机提取…") }
+      if !notice.isEmpty { Text(notice).foregroundStyle(.secondary) }
+    }.disabled(pending)
+  }
+  var profile: some View {
+    Form {
+      Section("拍摄设置") {
+        Toggle("默认使用前置镜头", isOn: $front)
+        Toggle("隐藏提词窗", isOn: $hidden)
+      }
+      Section("使用指南") {
+        Text("新建台词，保存后点「开始提词」。向左滑动可以删除台词。")
+        Text("选好镜头后，点比例切换构图。拖提词窗顶部移动，右下角缩放。红键录像，随时可以隐藏或显示台词。")
+        Button("查看本机作品") { tab = 1 }
+      }
+      Section("稿定 0.5.0 · 开源免费") {
+        Link(
+          "电脑版与源代码", destination: URL(string: "https://github.com/gchat1316-wmq/gaoding-prompter")!)
+      }
+    }
+  }
+  func draft(_ source: String) {
+    let text = source.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, text.count <= 10000 else {
+      notice = "请提供包含文字、长度不超过一万字的内容"
+      return
+    }
+    notice = ""
+    editor = Manuscript(text: text)
+  }
+  func pick(_ type: UTType) {
+    types = [type]
+    importing = true
+  }
+  func extract(_ url: URL) {
+    let type = types[0]
+    pending = true
+    notice = ""
+    Task { @MainActor in
+      defer { pending = false }
+      do {
+        let source = try await Task.detached { () -> String in
+          let access = url.startAccessingSecurityScopedResource()
+          defer { if access { url.stopAccessingSecurityScopedResource() } }
+          if type == .plainText {
+            guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) < 100000 else {
+              throw CameraError("请选择小于 100 KB 的纯文本")
+            }
+            return try String(contentsOf: url, encoding: .utf8)
+          }
+          if type == .image {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["zh-Hans", "en-US"]
+            try VNImageRequestHandler(url: url, options: [:]).perform([request])
+            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(
+              separator: "\n")
+          }
+          return try await FileSpeech().words(url).map { $0.word }.joined()
+        }.value
+        draft(source)
+      } catch { notice = error.localizedDescription }
+    }
   }
 }

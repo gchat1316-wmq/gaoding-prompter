@@ -20,7 +20,8 @@ final class Compositor {
   final Matte matte;
   final Runnable fault, first;
   final int width, height, rotation;
-  final boolean timed;
+  final Framing frameSize;
+  final boolean timed, camera;
   final FloatBuffer quad =
       ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
   final float[] matrix = new float[16];
@@ -43,13 +44,22 @@ final class Compositor {
       "precision mediump float;varying vec2 uv;uniform sampler2D tex;void"
           + " main(){gl_FragColor=texture2D(tex,uv);}";
 
-  Compositor(Studio s, int w, int h, int rotation, boolean timed, Runnable first, Runnable fault) {
+  Compositor(
+      Studio s,
+      Framing framing,
+      boolean isCamera,
+      int rotation,
+      boolean timed,
+      Runnable first,
+      Runnable fault) {
     studio = s;
     look = s.looks;
     this.rotation = rotation;
     this.timed = timed;
-    width = w;
-    height = h;
+    frameSize = framing;
+    camera = isCamera;
+    width = framing.width;
+    height = framing.height;
     this.first = first;
     this.fault = fault;
     thread.start();
@@ -231,6 +241,7 @@ final class Compositor {
       current(screen);
       input.updateTexImage();
       input.getTransformMatrix(matrix);
+      if (camera) Framing.sensorCrop(matrix);
       long now = SystemClock.elapsedRealtimeNanos(), stamp = input.getTimestamp();
       long time = timed && stamp > 0 && Math.abs(now - stamp) < 500000000L ? stamp : now;
       glUseProgram(effects);
@@ -262,6 +273,8 @@ final class Compositor {
       glUniform1i(u("backdrop"), 2);
       glUniformMatrix4fv(u("transform"), 1, false, matrix, 0);
       glUniform1i(u("rotation"), rotation);
+      float zoom = studio.zoom;
+      glUniform2f(u("crop"), frameSize.cropX / zoom, frameSize.cropY / zoom);
       glUniform1i(u("mirror"), look.mirror ? 1 : 0);
       glUniform1f(u("beauty"), look.beauty / 100f);
       glUniform1f(u("light"), look.light / 100f);

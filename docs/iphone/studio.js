@@ -118,12 +118,14 @@ function setScript(text) {
 function fit() {
   const w = stage.clientWidth,
     h = stage.clientHeight;
+  const priorVisibility = panel.style.visibility;
   panel.style.cssText =
     "left:12px;top:14px;width:" +
     (w - 24) +
     "px;height:" +
     Math.max(110, Math.min(208, h * 0.34)) +
     "px";
+  panel.style.visibility = priorVisibility;
   jump(current, false);
 }
 function drag(id, resize) {
@@ -188,6 +190,7 @@ click("reset", () => {
   jump(0);
 });
 click("write", () => {
+  editingId = selected;
   stopAuto();
   stopSpeech();
   $("script").value = get("text", sample);
@@ -199,6 +202,7 @@ click("sample", () => {
 click("saveText", () => {
   const value = $("script").value.trim();
   if (!value) return tell("请输入口播稿");
+  if (!saveEntry(value)) return;
   store("text", value);
   setScript(value);
   $("writer").close();
@@ -304,7 +308,19 @@ function stopSpeech() {
 }
 function lock(yes) {
   loading = yes;
-  for (const i of ["voice", "write", "switch", "shutter", "play", "edit"])
+  for (const i of [
+    "voice",
+    "write",
+    "switch",
+    "shutter",
+    "play",
+    "edit",
+    "library",
+    "selectLens",
+    "look",
+    "aspect",
+    "zoom",
+  ])
     $(i).disabled = yes;
 }
 async function startSpeech() {
@@ -358,6 +374,7 @@ async function startSpeech() {
 }
 click("voice", () => (speech ? stopSpeech() : startSpeech()));
 function demo() {
+  stopDraw();
   cam.srcObject = null;
   cam.src = "demo.mp4";
   cam.loop = true;
@@ -401,6 +418,7 @@ async function camera(change) {
     cam.loop = false;
     cam.style.transform = front ? "scaleX(-1)" : "";
     await cam.play();
+    startDraw();
     $("switch").querySelector("span").textContent = "切换镜头";
     $("source").textContent = front ? "前置镜头" : "后置镜头";
     stat("点红键录像 · 提词文字不会录进画面");
@@ -416,7 +434,18 @@ click("switch", () => camera(true));
 function live(yes) {
   document.body.classList.toggle("live", yes);
   $("shutter").ariaLabel = yes ? "停止录像" : "开始录像";
-  for (const id of ["write", "edit", "switch", "help", "voice"])
+  for (const id of [
+    "write",
+    "edit",
+    "switch",
+    "help",
+    "voice",
+    "library",
+    "selectLens",
+    "look",
+    "aspect",
+    "zoom",
+  ])
     $(id).disabled = yes;
   $("switch").hidden = yes;
   if (!yes) {
@@ -435,7 +464,17 @@ click("shutter", async () => {
   }
   if (!stream) await camera(false);
   if (!stream?.active) return;
-  recording = record(stream);
+  if (canvas.hidden) recording = record(stream);
+  else {
+    const track = canvas.captureStream(30).getVideoTracks()[0];
+    try {
+      recording = record(new MediaStream([track, ...stream.getAudioTracks()]));
+      recording.canvasTrack = track;
+    } catch (error) {
+      track.stop();
+      throw error;
+    }
+  }
   live(true);
   const start = performance.now();
   navigator.wakeLock
@@ -456,6 +495,7 @@ click("shutter", async () => {
     openMedia(blob);
     show("editor");
   } finally {
+    recording?.canvasTrack?.stop();
     recording = null;
     live(false);
     stopAuto();
@@ -640,3 +680,196 @@ click("movie", () => save(file, filename));
 click("titles", () => downloadText(gaps, filename.split(".")[0]));
 if ("serviceWorker" in navigator)
   navigator.serviceWorker.register("./worker.js").catch(() => {});
+
+let selected = get("selected", "first"),
+  editingId = selected;
+function entries() {
+  try {
+    const saved = JSON.parse(get("library", "null"));
+    if (Array.isArray(saved)) return saved;
+  } catch {}
+  return [{ id: "first", text: get("text", sample) }];
+}
+function saveEntry(text) {
+  const id = editingId || crypto.randomUUID();
+  const next = [{ id, text }, ...entries().filter((row) => row.id !== id)];
+  try {
+    localStorage.setItem("gd-library", JSON.stringify(next));
+  } catch {
+    tell("空间不足，请复制台词备份");
+    return false;
+  }
+  selected = id;
+  store("selected", id);
+  return true;
+}
+function drawEntries() {
+  const list = $("entries");
+  list.replaceChildren();
+  for (const row of entries()) {
+    if (!row.text.includes($("search").value.trim())) continue;
+    const btn = document.createElement("button"),
+      heading = document.createElement("b"),
+      summary = document.createElement("small");
+    btn.className = "option";
+    heading.textContent = row.text.split("\n")[0];
+    summary.textContent = row.text.length + " 字 · 点击开始提词";
+    btn.append(heading, summary);
+    btn.onclick = () => {
+      selected = row.id;
+      store("selected", selected);
+      store("text", row.text);
+      setScript(row.text);
+      visibility(true);
+      $("scripts").close();
+    };
+    list.append(btn);
+  }
+  if (!list.childElementCount) list.textContent = "没有匹配的台词";
+}
+function library() {
+  stopAuto();
+  stopSpeech();
+  $("search").value = "";
+  drawEntries();
+  show("scripts");
+}
+click("library", library);
+click("browse", () => {
+  $("chooser").close();
+  library();
+});
+$("search").oninput = drawEntries;
+function create(value) {
+  editingId = null;
+  $("scripts").close();
+  $("script").value = value;
+  show("writer");
+}
+click("create", () => create(""));
+click("loadText", () => $("textPicker").click());
+$("textPicker").onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 100000) throw Error();
+    const value = await file.text();
+    if (value.length > 10000) throw Error();
+    create(value);
+  } catch {
+    tell("请选择一万字内的纯文本文件");
+  }
+};
+function visibility(visible) {
+  panel.style.visibility = visible ? "visible" : "hidden";
+  $("visibility").textContent = visible ? "隐藏提词" : "显示提词";
+  $("visibility").setAttribute("aria-pressed", String(visible));
+  store("visible", String(visible));
+}
+click("visibility", () => visibility(panel.style.visibility === "hidden"));
+visibility(get("visible", "true") === "true");
+const canvas = $("view"),
+  ctx = canvas.getContext("2d", { alpha: false }),
+  soft = document.createElement("canvas"),
+  skin = soft.getContext("2d");
+let beauty = false,
+  zoom = 1,
+  renderId = 0;
+function stopDraw() {
+  cancelAnimationFrame(renderId);
+  canvas.hidden = true;
+  cam.classList.remove("feed");
+}
+function startDraw() {
+  stopDraw();
+  if (!stream || !cam.videoWidth) return;
+  const sw = cam.videoWidth,
+    sh = cam.videoHeight;
+  if (!canvas.captureStream || !ctx || !skin) {
+    $("aspect").value = "原比例";
+    beauty = false;
+    zoom = 1;
+    updateLook();
+    tell("浏览器不支持画面处理，已切换到原始镜头");
+    return;
+  }
+  if (!beauty && zoom === 1 && $("aspect").value === "原比例") return;
+  const [a, b] = $("aspect").value.split(":").map(Number);
+  const target = a / b || sw / sh;
+  const w = Math.min(sw, sh * target),
+    h = Math.min(sh, sw / target);
+  const scale = Math.min(1, 1280 / Math.max(w, h));
+  canvas.width = Math.max(2, Math.round((w * scale) / 2) * 2);
+  canvas.height = Math.max(2, Math.round((h * scale) / 2) * 2);
+  const cw = canvas.width,
+    ch = canvas.height;
+  soft.width = Math.round(cw / 6);
+  soft.height = Math.round(ch / 6);
+  if (front) {
+    ctx.translate(cw, 0);
+    ctx.scale(-1, 1);
+  }
+  let last = -1;
+  function paint() {
+    if (cam.readyState >= 2 && cam.currentTime !== last) {
+      last = cam.currentTime;
+      const crop = [
+        (sw - w / zoom) / 2,
+        (sh - h / zoom) / 2,
+        w / zoom,
+        h / zoom,
+      ];
+      ctx.drawImage(cam, ...crop, 0, 0, cw, ch);
+      if (beauty) {
+        skin.drawImage(cam, ...crop, 0, 0, soft.width, soft.height);
+        ctx.globalAlpha = 0.32;
+        ctx.drawImage(soft, 0, 0, cw, ch);
+        ctx.globalAlpha = 0.065;
+        ctx.fillStyle = "#fff2dc";
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.globalAlpha = 1;
+      }
+    }
+    renderId = requestAnimationFrame(paint);
+  }
+  paint();
+  canvas.hidden = false;
+  cam.classList.add("feed");
+}
+function updateLook() {
+  $("look").textContent = beauty ? "美颜" : "原生";
+  $("look").classList.toggle("on", beauty);
+  $("zoom").textContent = zoom + "×";
+}
+function side(isFront) {
+  front = isFront;
+  $("front").classList.toggle("on", front);
+  $("back").classList.toggle("on", !front);
+}
+click("front", () => side(true));
+click("back", () => side(false));
+async function openLens(retouch) {
+  $("chooser").close();
+  beauty = retouch;
+  updateLook();
+  await camera(false);
+}
+click("natural", () => openLens(false));
+click("beauty", () => openLens(true));
+click("selectLens", () => {
+  side(front);
+  show("chooser");
+});
+click("look", () => {
+  beauty = !beauty;
+  updateLook();
+  startDraw();
+});
+click("zoom", () => {
+  zoom = zoom === 1 ? 1.5 : zoom === 1.5 ? 2 : 1;
+  updateLook();
+  startDraw();
+});
+$("aspect").onchange = startDraw;
+show("chooser");

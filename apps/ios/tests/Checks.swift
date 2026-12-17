@@ -1,9 +1,20 @@
 import AVFoundation
+import CoreImage
 import Foundation
 
 @main
 struct Checks {
   static func main() async throws {
+    let portrait = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 720, height: 1280))
+    for (index, size) in [
+      (0, CGSize(width: 720, height: 1280)), (1, CGSize(width: 720, height: 406)),
+      (4, CGSize(width: 720, height: 720)),
+    ] {
+      for zoom: CGFloat in [1, 1.5, 2] {
+        let frame = Framing(index: index, zoom: zoom).apply(portrait)
+        precondition(frame.extent.origin == .zero && frame.extent.size == size)
+      }
+    }
     let lines = Follower.split("大家好，欢迎来到稿定。\n今天介绍录屏编辑。\n首先打开录制窗口。")
     precondition(lines.count == 3)
     var follower = Follower()

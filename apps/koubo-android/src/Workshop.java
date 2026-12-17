@@ -277,7 +277,8 @@ final class Workshop {
       job.pcm.delete();
       job = null;
     }
-    if (s.resumed
+    if (s.cameraPage
+        && s.resumed
         && !s.isDestroyed()
         && (s.lens.clip != null || s.allowed(android.Manifest.permission.CAMERA))) s.lens.start();
   }

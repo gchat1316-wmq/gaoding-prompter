@@ -17,6 +17,15 @@ final class Lens implements TextureView.SurfaceTextureListener {
   final Handler main = new Handler(Looper.getMainLooper());
   final List<String> ids = new ArrayList<>(), labels = new ArrayList<>();
   String chosen;
+
+  String sourceKey() {
+    return clip != null ? "media" : "camera." + chosen;
+  }
+
+  int edge() {
+    return studio.prefs.getBoolean("fullHD", false) ? 1920 : 1280;
+  }
+
   Uri clip;
   LocalFeed feed;
   int token;
@@ -61,6 +70,7 @@ final class Lens implements TextureView.SurfaceTextureListener {
   }
 
   void start() {
+    if (!studio.cameraPage) return;
     active = true;
     if (!texture.isAvailable() || graph != null || player != null || device != null || studio.busy)
       return;
@@ -127,14 +137,15 @@ final class Lens implements TextureView.SurfaceTextureListener {
       boolean front = Integer.valueOf(0).equals(c.get(CameraCharacteristics.LENS_FACING));
       int turn = studio.getWindowManager().getDefaultDisplay().getRotation() * 90;
       Integer orientation = c.get(CameraCharacteristics.SENSOR_ORIENTATION);
-      int rotation = ((orientation == null ? 0 : orientation) + (front ? turn : 360 - turn)) % 360;
+      int rotation = Framing.rotation(orientation == null ? 0 : orientation, turn, front, 0);
       Size size =
           Collections.min(
               Arrays.asList(
                   c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                       .getOutputSizes(SurfaceTexture.class)),
               Comparator.comparingDouble(
-                  s -> Math.abs(s.getWidth() - 1280) + Math.abs(s.getHeight() - 720)));
+                  s ->
+                      Math.abs(s.getWidth() - edge()) + Math.abs(s.getHeight() - edge() * 9 / 16)));
       studio.lensButton.setText(
           (front
                   ? "前置"
@@ -186,16 +197,14 @@ final class Lens implements TextureView.SurfaceTextureListener {
       boolean timed,
       int gen,
       java.util.function.Consumer<Surface> next) {
-    boolean flip = rotation % 180 != 0;
-    int orientedW = flip ? h : w, orientedH = flip ? w : h;
-    double factor = Math.min(1, 1280.0 / Math.max(w, h));
-    int outW = Math.max(16, ((int) (orientedW * factor) / 2) * 2);
-    int outH = Math.max(16, ((int) (orientedH * factor) / 2) * 2);
+    rotation = (rotation + studio.prefs.getInt("turn." + sourceKey(), 0)) % 360;
+    int ratio = studio.prefs.getInt("ratio", clip == null ? 0 : 7);
+    Framing frame = new Framing(w, h, rotation, ratio, edge());
     graph =
         new Compositor(
             studio,
-            outW,
-            outH,
+            frame,
+            clip == null,
             rotation,
             timed,
             () -> {

@@ -488,3 +488,94 @@ input[type="range"] {
     height: 600px;
   }
 }
+#visibility {
+  margin-left: auto;
+  color: var(--mint);
+  padding: 0 8px;
+  background: none;
+  font-size: 13px;
+}
+#format,
+#sides,
+#additions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+#sides button,
+#additions button,
+#format > * {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font-size: 14px;
+}
+#format select {
+  text-align: center;
+}
+#sides .on,
+#look.on {
+  background: var(--mint);
+  color: #0a3428;
+}
+.option {
+  display: block;
+  padding: 15px 18px;
+  width: 100%;
+  margin-top: 12px;
+  text-align: left;
+  background: #263433;
+  border: 1px solid #ffffff12;
+}
+.option b,
+.option small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.option small {
+  margin-top: 5px;
+  color: #b0c6c2;
+  font-size: 13px;
+  font-weight: 400;
+}
+#chooser .option::after {
+  content: "›";
+  float: right;
+  color: var(--mint);
+  font-size: 24px;
+  margin-top: -39px;
+}
+#search {
+  margin: 14px 0 0;
+}
+#view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #091011;
+  pointer-events: none;
+}
+#camera.feed {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+}
+#prompt {
+  z-index: 3;
+}
+@media (max-width: 370px) {
+  strong {
+    font-size: 17px;
+    gap: 4px;
+  }
+  time {
+    left: 44%;
+  }
+  #visibility {
+    padding: 0 3px;
+  }
+}

@@ -132,6 +132,30 @@ final class FileSpeech {
   }
 }
 
+struct Manuscript: Identifiable, Codable {
+  var id = UUID()
+  var text: String
+  var date = Date()
+}
+struct Framing {
+  static let labels = ["9:16", "16:9", "3:4", "4:3", "1:1", "6:7", "7:6", "原比例"]
+  var index = 0
+  var zoom: CGFloat = 1
+  func apply(_ image: CIImage) -> CIImage {
+    let rect = image.extent
+    let ratios: [CGFloat] = [
+      9 / 16, 16 / 9, 3 / 4, 4 / 3, 1, 6 / 7, 7 / 6, rect.width / rect.height,
+    ]
+    let ratio = ratios[index]
+    let width = (min(rect.width, rect.height * ratio) / 2).rounded() * 2
+    let height = (min(rect.height, rect.width / ratio) / 2).rounded() * 2
+    return image.transformed(
+      by: CGAffineTransform(
+        a: zoom, b: 0, c: 0, d: zoom, tx: width / 2 - rect.midX * zoom,
+        ty: height / 2 - rect.midY * zoom)
+    ).cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
+  }
+}
 final class Mobile: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate,
   AVCaptureAudioDataOutputSampleBufferDelegate
 {
@@ -162,6 +186,59 @@ final class Mobile: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
       queue.async { self.settings = value }
     }
   }
+  @Published var library = [Manuscript]()
+  var selected: UUID?
+  func saveLibrary() {
+    if let data = try? JSONEncoder().encode(library) {
+      UserDefaults.standard.set(data, forKey: "scripts.v5")
+    }
+  }
+  func select(_ entry: Manuscript) {
+    selected = entry.id
+    script = entry.text
+    UserDefaults.standard.set(entry.id.uuidString, forKey: "selected")
+  }
+  func save(_ text: String, id: UUID?) {
+    let entry = Manuscript(id: id ?? UUID(), text: text)
+    library.removeAll { $0.id == entry.id }
+    library.insert(entry, at: 0)
+    select(entry)
+    saveLibrary()
+  }
+  func remove(_ entry: Manuscript) {
+    library.removeAll { $0.id == entry.id }
+    if selected == entry.id {
+      if let first = library.first {
+        select(first)
+      } else {
+        selected = nil
+        script = "点写稿添加你的台词。"
+        UserDefaults.standard.removeObject(forKey: "selected")
+      }
+    }
+    saveLibrary()
+  }
+  @Published var framing = Framing() {
+    didSet {
+      let value = framing
+      UserDefaults.standard.set(value.index, forKey: "ratio")
+      queue.async { self.crop = value }
+    }
+  }
+  private var crop = Framing()
+  func preset(_ beauty: Bool) {
+    if beauty {
+      look.beauty = 46
+      look.light = 20
+    } else {
+      look = Style()
+    }
+  }
+  func start(front: Bool, beauty: Bool) {
+    lens = front ? .front : .back
+    preset(beauty)
+    open()
+  }
   private var finder = Follower()
   private let queue = DispatchQueue(label: "studio.koubo.iphone.capture", qos: .userInitiated)
   private let session = AVCaptureSession()
@@ -176,6 +253,21 @@ final class Mobile: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
   override init() {
     super.init()
     lines = Follower.split(script)
+    let defaults = UserDefaults.standard
+    if let data = defaults.data(forKey: "scripts.v5"),
+      let entries = try? JSONDecoder().decode([Manuscript].self, from: data)
+    {
+      library = entries
+      selected = UUID(uuidString: defaults.string(forKey: "selected") ?? "")
+    } else {
+      save(script, id: nil)
+    }
+    let idx = defaults.integer(forKey: "ratio")
+    if Framing.labels.indices.contains(idx) {
+      framing.index = idx
+      crop = framing
+    }
+
   }
   static func destination(_ ext: String) -> URL {
     FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -225,7 +317,11 @@ final class Mobile: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
     defer { session.commitConfiguration() }
     session.outputs.forEach { session.removeOutput($0) }
     session.inputs.forEach { session.removeInput($0) }
-    if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
+    if UserDefaults.standard.bool(forKey: "fullHD") && session.canSetSessionPreset(.hd1920x1080) {
+      session.sessionPreset = .hd1920x1080
+    } else if session.canSetSessionPreset(.hd1280x720) {
+      session.sessionPreset = .hd1280x720
+    }
     guard
       let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: side),
       let mic = AVCaptureDevice.default(for: .audio)
@@ -352,7 +448,7 @@ final class Mobile: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
         recognition?.appendAudioSampleBuffer(sampleBuffer)
         try take?.sound(sampleBuffer)
       } else if let image = sampleBuffer.imageBuffer {
-        let result = try renderer.apply(CIImage(cvPixelBuffer: image), style: settings)
+        let result = try renderer.apply(crop.apply(CIImage(cvPixelBuffer: image)), style: settings)
         try take?.frame(result, sampleBuffer.presentationTimeStamp, using: renderer)
         if let picture = renderer.context.createCGImage(result, from: result.extent) {
           DispatchQueue.main.async { if self.active { self.frame = picture } }

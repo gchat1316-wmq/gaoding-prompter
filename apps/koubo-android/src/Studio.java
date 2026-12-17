@@ -26,6 +26,111 @@ public final class Studio extends Activity {
       card = 0xff202930,
       red = 0xffff575e;
   Lens lens;
+  Library library;
+  TextView visibility, format, zoomButton, raw, beauty;
+  boolean cameraPage, hidden;
+  volatile float zoom = 1f;
+  String currentId;
+
+  void showPrompt(boolean show) {
+    hidden = !show;
+    prefs.edit().putBoolean("hidden", hidden).apply();
+    prompt.setContentDescription(hidden ? null : "拖顶部移动，拖右下角缩放，滑动正文定位");
+    prompt.invalidate();
+    visibility.setText(hidden ? "显示提词" : "隐藏提词");
+    visibility.setTextColor(hidden ? mint : white);
+  }
+
+  void preset(boolean retouch) {
+    looks.beauty = retouch ? prefs.getInt("lastBeauty", 46) : 0;
+    looks.light = retouch ? prefs.getInt("lastLight", 20) : 0;
+    if (!retouch) {
+      looks.grade = looks.scene = 0;
+      looks.photo = null;
+    }
+    looks.save(prefs);
+    refresh();
+  }
+
+  void openCamera(boolean retouch, boolean front) {
+    preset(retouch);
+    lens.close();
+    lens.clip = null;
+    lens.chosen = null;
+    prefs.edit().putBoolean("front", front).apply();
+    cameraPage = true;
+    if (!allowed(Manifest.permission.CAMERA)) {
+      requestPermissions(
+          new String[] {Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, 1);
+    } else connect();
+  }
+
+  void connect() {
+    if (!cameraPage || !resumed || lens.active || workshop.job != null) return;
+    if (lens.clip == null) {
+      if (!allowed(Manifest.permission.CAMERA)) return;
+      if (lens.chosen == null)
+        try {
+          lens.list();
+          for (int i = 0; i < lens.ids.size(); i++) {
+            if (lens.labels.get(i).startsWith(prefs.getBoolean("front", true) ? "前置" : "后置")) {
+              lens.chosen = lens.ids.get(i);
+              break;
+            }
+          }
+        } catch (Exception ignored) {
+        }
+    }
+    lens.start();
+  }
+
+  void reframe(int ratio, boolean hd, int turn) {
+    prefs
+        .edit()
+        .putInt("ratio", ratio)
+        .putBoolean("fullHD", hd)
+        .putInt("turn." + lens.sourceKey(), turn)
+        .apply();
+    lens.close();
+    connect();
+    refresh();
+  }
+
+  void formatMenu() {
+    int ratio = prefs.getInt("ratio", lens.clip == null ? 0 : 7);
+    boolean hd = prefs.getBoolean("fullHD", false);
+    int turn = prefs.getInt("turn." + lens.sourceKey(), 0);
+    String[] all = java.util.Arrays.copyOf(Framing.LABELS, 11);
+    all[8] = "方向校正   ·   顺时针转 90°";
+    all[9] = "恢复自动方向";
+    all[10] = hd ? "改用 720p 源" : "优先使用 1080p 源";
+    String resolution =
+        lens.graph == null ? "" : lens.graph.width + " × " + lens.graph.height + "   ·   ";
+    new AlertDialog.Builder(this)
+        .setTitle(resolution + "校正 " + turn + "°")
+        .setSingleChoiceItems(
+            all,
+            ratio,
+            (d, i) -> {
+              d.dismiss();
+              reframe(
+                  i < 8 ? i : ratio,
+                  i == 10 ? !hd : hd,
+                  i == 8 ? (turn + 90) % 360 : i == 9 ? 0 : turn);
+            })
+        .setNegativeButton("取消", null)
+        .show();
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (busy) {
+      stop();
+      return;
+    }
+    if (!saving) library.show(0);
+  }
+
   Looks looks;
   TextView effects;
   Prompt prompt, overlay;
@@ -110,11 +215,16 @@ public final class Studio extends Activity {
         });
     LinearLayout top = row();
     top.setPadding(dp(10), 0, dp(10), 0);
-    top.addView(label("稿定", 20, mint), dp(66), dp(48));
+    TextView home = label("‹ 首页", 16, mint);
+    home.setOnClickListener(
+        v -> {
+          if (!busy && !saving) library.show(0);
+        });
+    top.addView(home, dp(56), dp(48));
     clock = label("00:00", 17, white);
     clock.setTypeface(Typeface.MONOSPACE);
     top.addView(clock, new LinearLayout.LayoutParams(0, dp(44), 1));
-    effects = button(top, "画面", this::appearance);
+    format = button(top, "9:16", this::formatMenu);
     lensButton = button(top, "镜头  ▾", this::chooseLens);
     root.addView(top, -1, dp(62));
     FrameLayout stage = new FrameLayout(this);
@@ -136,6 +246,22 @@ public final class Studio extends Activity {
           prompt.setLayoutParams(lp);
         });
     root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+    LinearLayout bar = row();
+    bar.setPadding(dp(6), 0, dp(6), 0);
+    visibility = button(bar, "隐藏提词", () -> showPrompt(hidden));
+    raw = button(bar, "原生", () -> preset(false));
+    beauty = button(bar, "美颜", () -> preset(true));
+    effects = button(bar, "画面", this::appearance);
+    zoomButton =
+        button(
+            bar,
+            "1×",
+            () -> {
+              zoom = zoom == 1 ? 1.5f : zoom == 1.5f ? 2 : 1;
+              zoomButton.setText(zoom == 1 ? "1×" : zoom == 2 ? "2×" : "1.5×");
+            });
+    root.addView(bar, -1, dp(50));
+    showPrompt(!prefs.getBoolean("hidden", false));
     status = label("", 13, muted);
     root.addView(status, -1, dp(36));
     LinearLayout tools = row();
@@ -193,6 +319,10 @@ public final class Studio extends Activity {
     replay = button(actions, "剪辑", workshop::menu);
     root.addView(actions, -1, dp(106));
     setContentView(root);
+    library = new Library(this);
+    currentId = prefs.getString("currentId", "default");
+    library.seed();
+    library.start();
     refresh();
     new Thread(
             () -> {
@@ -214,9 +344,6 @@ public final class Studio extends Activity {
             },
             "load-vosk")
         .start();
-    if (!allowed(Manifest.permission.CAMERA))
-      requestPermissions(
-          new String[] {Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, 1);
   }
 
   boolean allowed(String perm) {
@@ -226,10 +353,15 @@ public final class Studio extends Activity {
   void refresh() {
     if (isDestroyed()) return;
     boolean idle = !busy && !saving;
-    for (TextView t : new TextView[] {edit, external, lensButton, mode, replay, effects}) {
+    for (TextView t :
+        new TextView[] {edit, external, lensButton, mode, replay, effects, format, raw, beauty}) {
       t.setEnabled(idle);
       t.setAlpha(idle ? 1f : .4f);
     }
+    boolean retouch = looks.beauty + looks.light > 0;
+    beauty.setTextColor(retouch ? mint : white);
+    raw.setTextColor(!retouch && looks.grade == 0 && looks.scene == 0 ? mint : white);
+    format.setText(Framing.LABELS[prefs.getInt("ratio", lens.clip == null ? 0 : 7)] + " ▾");
     settings.setEnabled(!recording);
     settings.setAlpha(recording ? .4f : 1f);
     practice.setText(recording ? (prompt.run ? "暂停提词" : "继续提词") : busy ? "结束排练" : "排练");
@@ -291,7 +423,7 @@ public final class Studio extends Activity {
                 lens.close();
                 lens.clip = null;
                 lens.chosen = lens.ids.get(i);
-                lens.start();
+                connect();
               }
             })
         .setNegativeButton("取消", null)
@@ -322,7 +454,7 @@ public final class Studio extends Activity {
   void videoSource(Uri uri) {
     lens.close();
     lens.clip = uri;
-    if (resumed) lens.start();
+    connect();
     if (!"http".equals(uri.getScheme())) notice("录像时从头循环，仅录麦克风声音");
   }
 
@@ -350,6 +482,10 @@ public final class Studio extends Activity {
     Uri uri = data.getData();
     if (!"content".equals(uri.getScheme())) {
       notice("请选择本地媒体文件");
+      return;
+    }
+    if (code >= 81 && code <= 83) {
+      library.importSource(uri, code);
       return;
     }
     if (code == 73) {
@@ -475,7 +611,14 @@ public final class Studio extends Activity {
     sheet.setOnDismissListener(
         d -> {
           prompt.setVisibility(View.VISIBLE);
+          if (looks.beauty + looks.light > 0)
+            prefs
+                .edit()
+                .putInt("lastBeauty", looks.beauty)
+                .putInt("lastLight", looks.light)
+                .apply();
           looks.save(prefs);
+          refresh();
         });
     Window w = sheet.getWindow();
     w.setGravity(Gravity.BOTTOM);
@@ -668,13 +811,17 @@ public final class Studio extends Activity {
   }
 
   void write() {
+    write(currentId, prompt.text);
+  }
+
+  void write(String id, String initial) {
     EditText field = new EditText(this);
     field.setMinLines(8);
     field.setMaxLines(15);
     field.setTextSize(19);
     field.setGravity(Gravity.TOP);
     field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(20000)});
-    field.setText(prompt.text);
+    field.setText(initial);
     field.setPadding(dp(24), dp(12), dp(24), dp(12));
     LinearLayout container = new LinearLayout(this);
     container.setOrientation(LinearLayout.VERTICAL);
@@ -696,8 +843,7 @@ public final class Studio extends Activity {
                     notice("已保留原稿");
                     return;
                   }
-                  prefs.edit().putString("script", text).apply();
-                  prompt.setScript(text);
+                  library.save(id, text);
                 })
             .create();
     editor.show();
@@ -830,6 +976,7 @@ public final class Studio extends Activity {
   protected void onResume() {
     super.onResume();
     resumed = true;
+    if (!cameraPage && library.screen == null) library.start();
     if (pendingFloat) {
       pendingFloat = false;
       if (Settings.canDrawOverlays(this)) {
@@ -838,15 +985,14 @@ public final class Studio extends Activity {
       }
     }
     if (overlay != null) dismissFloat();
-    if (workshop.job == null && (lens.clip != null || allowed(Manifest.permission.CAMERA)))
-      lens.start();
+    connect();
     refresh();
   }
 
   @Override
   public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
     super.onRequestPermissionsResult(code, perms, results);
-    if (resumed && allowed(Manifest.permission.CAMERA) && !lens.active) lens.start();
+    connect();
     refresh();
   }
 
