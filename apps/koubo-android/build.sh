@@ -37,8 +37,9 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
    mkdir "lib/$abi"
    cp vosk/jni/"$abi"/*.so jna/jni/"$abi"/*.so ort/jni/"$abi"/*.so "lib/$abi/"
 done
-javac --release 11 -encoding UTF-8 -d tests "$root/src/Captions.java" "$root/src/Tracker.java" "$root/src/Framing.java" "$root/src/Timeline.java" "$root/src/JpegFrames.java" "$root"/tests/*.java
+javac --release 11 -encoding UTF-8 -d tests "$root/src/Captions.java" "$root/src/Tracker.java" "$root/src/Framing.java" "$root/src/Limits.java" "$root/src/Timeline.java" "$root/src/JpegFrames.java" "$root"/tests/*.java
 java -cp tests studio.koubo.prompt.FramingTest
+java -cp tests studio.koubo.prompt.LimitsTest
 java -cp tests studio.koubo.prompt.CaptionsTest
 java -cp tests studio.koubo.prompt.TrackerTest
 java -cp tests studio.koubo.prompt.TimelineTest

@@ -137,6 +137,13 @@ struct Manuscript: Identifiable, Codable {
   var text: String
   var date = Date()
 }
+enum FreePreview {
+  static let duration = 180
+  static let capacity = 5
+  static func permits(_ library: [Manuscript], limited: Bool, id: UUID? = nil) -> Bool {
+    !limited || library.count < capacity || library.contains { $0.id == id }
+  }
+}
 struct Framing {
   static let labels = ["9:16", "16:9", "3:4", "4:3", "1:1", "6:7", "7:6", "原比例"]
   var index = 0
@@ -166,10 +173,8 @@ final class Mobile: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
   @Published var working = false
   @Published var following = false
   @Published var started = Date()
-  @Published var script =
-    UserDefaults.standard.string(forKey: "script")
-    ?? "大家好，欢迎来到稿定。\n今天介绍录屏编辑。\n首先打开录制窗口。\n然后选择屏幕区域。\n最后保存视频文件。"
-  {
+  static let example = "大家好，欢迎来到稿定。\n今天介绍录屏编辑。\n首先打开录制窗口。\n然后选择屏幕区域。\n最后保存视频文件。"
+  @Published var script = UserDefaults.standard.string(forKey: "script") ?? Mobile.example {
     didSet {
       UserDefaults.standard.set(script, forKey: "script")
       lines = Follower.split(script)
@@ -212,7 +217,7 @@ final class Mobile: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
         select(first)
       } else {
         selected = nil
-        script = "点写稿添加你的台词。"
+        script = Self.example
         UserDefaults.standard.removeObject(forKey: "selected")
       }
     }
@@ -259,7 +264,7 @@ final class Mobile: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
     {
       library = entries
       selected = UUID(uuidString: defaults.string(forKey: "selected") ?? "")
-    } else {
+    } else if defaults.string(forKey: "script") != nil {
       save(script, id: nil)
     }
     let idx = defaults.integer(forKey: "ratio")
@@ -397,7 +402,7 @@ final class Mobile: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
       self.recognition = nil
     }
   }
-  func record() {
+  func record(limited: Bool = false) {
     guard active, !working else { return }
     working = true
     let ending = recording
@@ -407,7 +412,14 @@ final class Mobile: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
         return
       }
       do {
-        self.take = try Take(url: Self.destination("mp4"), mic: true)
+        let file = try Take(url: Self.destination("mp4"), mic: true)
+        self.take = file
+        if limited {
+          self.queue.asyncAfter(deadline: .now() + .seconds(FreePreview.duration)) { [weak self, weak file] in
+            guard let self, let file, self.take === file else { return }
+            self.finish("已到 3 分钟，录像保存在作品中")
+          }
+        }
         DispatchQueue.main.async {
           self.recording = true
           self.started = Date()

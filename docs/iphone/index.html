@@ -21,11 +21,7 @@
   <body>
     <main>
       <header>
-        <strong
-          ><svg width="29" height="28" viewBox="0 0 32 32">
-            <path d="M3 13v6m6-12v18m7-14v10M23 4v24m6-15v6" /></svg
-          >稿定</strong
-        >
+        <button id="goHome">‹ 首页</button>
         <time id="time">00:00</time>
         <button id="visibility" aria-pressed="true">隐藏提词</button>
         <button id="help" aria-label="使用帮助">
@@ -77,19 +73,29 @@
         </select>
         <button id="look">原生</button>
         <button id="zoom">1×</button>
-        <button id="library">台词库</button>
+        <button id="moreBtn" aria-label="更多">•••</button>
       </div>
       <div id="status" role="status">拖动顶部移动提词窗 · 右下角调整大小</div>
+      <footer>
+        <button id="play">匀速排练</button
+        ><button aria-label="开始录像" id="shutter"><i></i></button
+        ><button id="voice">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 10v4m5-9v14m4-11v8m5-13v18m4-11v4" /></svg
+          >语音跟读
+        </button>
+      </footer>
+    </main>
+    <dialog id="more">
+      <div class="bar">
+        <h2>拍摄设置</h2>
+        <button data-close>完成</button>
+      </div>
       <nav>
         <button id="write">
           <svg viewBox="0 0 24 24">
             <path d="M13 5H4v16h16v-9M10 15l4-1 8-9-3-3-9 9z" /></svg
           >写稿
-        </button>
-        <button id="voice">
-          <svg viewBox="0 0 24 24">
-            <path d="M3 10v4m5-9v14m4-11v8m5-13v18m4-11v4" /></svg
-          >语音跟读
         </button>
         <button id="settings">
           <svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M9 4v6m6 4v6" /></svg
@@ -99,17 +105,13 @@
           <svg viewBox="0 0 24 24"><path d="M4 5v14m15-14L8 12l11 7z" /></svg
           >回开头
         </button>
+        <button id="edit">剪辑</button>
       </nav>
-      <footer>
-        <button id="play">匀速排练</button
-        ><button aria-label="开始录像" id="shutter"><i></i></button
-        ><button id="edit">剪辑</button>
-      </footer>
-    </main>
+    </dialog>
     <dialog id="chooser">
       <div class="bar">
         <h2>选择相机</h2>
-        <button data-close>仅排练</button>
+        <button id="rehearse">仅排练</button>
       </div>
       <div id="sides">
         <button id="front" class="on">前置</button
@@ -122,32 +124,138 @@
         <b>美颜相机</b><small>柔化和提亮 · 效果随视频保存</small>
       </button>
       <button class="option" id="browse">
-        <b>台词库</b><small>新建、搜索或导入文本</small>
+        <b>返回台词库</b><small>新建、搜索或导入文本</small>
       </button>
       <p>打开镜头时才需要授权。也可以点「仅排练」，在剪辑里试用样片。</p>
     </dialog>
-    <dialog id="scripts">
+    <section id="desk">
+      <div class="deskInner">
+        <div class="deskHead">
+          <h1 id="pageName">台词库</h1>
+          <button id="loadText">导入</button
+          ><input
+            type="file"
+            hidden
+            id="textPicker"
+            accept=".txt,.md,text/plain"
+          />
+          <button hidden id="loadMovie">导入视频</button>
+        </div>
+        <div id="pages">
+          <div id="page0">
+            <button id="create">
+              <svg viewBox="0 0 24 24">
+                <path d="M14 4H4v16h16V10M10 15l4-1 8-9-3-3-9 9z" /></svg
+              >新建台词
+            </button>
+            <input
+              type="search"
+              id="search"
+              placeholder="搜索标题或正文"
+              aria-label="搜索台词"
+            />
+            <div id="entries"></div>
+          </div>
+          <div hidden id="page1">
+            <div id="shelf"></div>
+            <p class="hint">
+              视频保存在此浏览器中。清理网站数据前，请先导出原片和成片。
+            </p>
+          </div>
+          <div hidden id="page3">
+            <label for="copyText">粘贴分享文案</label
+            ><textarea
+              id="copyText"
+              rows="6"
+              placeholder="粘贴文字，整理时会去掉链接"
+            ></textarea>
+            <button id="cleanText" class="primary">整理成台词</button
+            ><button class="rowBtn" id="importText">
+              导入文本文档 <span>TXT / MD　›</span>
+            </button>
+            <button class="rowBtn" id="aiText">
+              AI 写稿 <span>自选接口　›</span>
+            </button>
+          </div>
+          <div hidden id="page4">
+            <label class="rowBtn"
+              >收费预览<input type="checkbox" role="switch" id="preview"
+            /></label>
+            <p id="planInfo" class="hint"></p>
+            <button id="membership" class="primary">稿定会员　›</button>
+            <button id="guideBtn" class="rowBtn">使用指南 <span>›</span></button
+            ><button id="styleBtn" class="rowBtn">
+              提词样式 <span>›</span>
+            </button>
+            <a
+              class="rowBtn"
+              href="https://github.com/gchat1316-wmq/gaoding-prompter"
+              target="_blank"
+              rel="noopener"
+              >开源项目 <span>稿定 0.6.0　›</span></a
+            >
+          </div>
+        </div>
+        <nav aria-label="主导航">
+          <button id="nav0">
+            <svg viewBox="0 0 24 24">
+              <path d="M2 11 12 3l10 8m-17-2v12h5v-7h4v7h5V9" /></svg
+            >首页
+          </button>
+          <button id="nav1">
+            <svg viewBox="0 0 24 24">
+              <rect x="2" y="4" width="20" height="16" rx="3" />
+              <path d="M10 9v6l5-3z" /></svg
+            >作品
+          </button>
+          <button id="nav2">
+            <svg viewBox="0 0 24 24">
+              <rect x="2" y="4" width="20" height="16" rx="4" />
+              <path d="M7 12h10M12 7v10" /></svg
+            >拍摄
+          </button>
+          <button id="nav3">
+            <svg viewBox="0 0 24 24">
+              <path d="M5 2h10l4 4v16H5zM9 9h6m-6 4h6m-6 4h5" /></svg
+            >文案
+          </button>
+          <button id="nav4">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="7" r="4" />
+              <path d="M4 21c0-10 16-10 16 0" /></svg
+            >我的
+          </button>
+        </nav>
+      </div>
+    </section>
+    <dialog id="reading">
       <div class="bar">
-        <h2>台词库</h2>
         <button data-close>返回</button>
+        <h2>台词全文</h2>
+        <button id="change">编辑</button>
       </div>
-      <div id="additions">
-        <button id="create" class="solid">新建台词</button
-        ><button id="loadText">导入文本</button
-        ><input
-          type="file"
-          hidden
-          id="textPicker"
-          accept=".txt,.md,text/plain"
-        />
+      <div id="fullText"></div>
+      <div class="pair">
+        <button id="remove">删除</button
+        ><button class="solid" id="use">开始提词</button>
       </div>
-      <input
-        type="search"
-        id="search"
-        placeholder="搜索台词"
-        aria-label="搜索台词"
-      />
-      <div id="entries"></div>
+    </dialog>
+    <dialog id="plans">
+      <button data-close>关闭</button>
+      <h2 id="planHeading">稿定会员</h2>
+      <p>会员不限录制时长和台词数量</p>
+      <p class="hint">免费版每次录制 3 分钟，最多保存 5 篇台词。</p>
+      <label><input type="radio" name="plan" />周会员 <b>¥38 / 周</b></label>
+      <label
+        ><input type="radio" name="plan" checked />年会员
+        <b>¥188 / 年</b></label
+      >
+      <label
+        ><input type="radio" name="plan" />终身买断 <b>¥398 一次性</b></label
+      >
+      <p class="hint">周会员和年会员按周期续费，终身版一次付清。</p>
+      <button data-close class="primary">完成预览</button>
+      <p class="hint">仅供预览，不会扣费或开通会员。</p>
     </dialog>
     <dialog id="writer">
       <div class="bar">
@@ -191,7 +299,7 @@
       </details>
       <div class="pair">
         <button id="sample">示例稿</button
-        ><button class="solid" id="saveText">保存并提词</button>
+        ><button class="solid" id="saveText">保存台词</button>
       </div>
     </dialog>
     <dialog id="styler">
@@ -226,8 +334,8 @@
       </div>
       <h3>01　让文字跟着你读</h3>
       <p>
-        点「写稿」粘贴文案。点「语音跟读」允许麦克风，首次下载约 48 MB
-        的中文识别组件。你可以停顿、回读，也可以直接点一句重新定位。
+        首页点「新建台词」粘贴文案，保存后点「开始提词」。点「语音跟读」允许麦克风，首次下载约
+        48 MB 的中文识别组件。你可以停顿、回读，也可以直接点一句重新定位。
       </p>
       <h3>02　开始录制</h3>
       <p>
@@ -235,7 +343,7 @@
       </p>
       <h3>03　保存到手机</h3>
       <p>
-        「剪辑」可以导入视频、生成字幕、按稿纠错和剪静音。录像和字幕只在当前页面中处理，关闭页面前记得保存到「文件」或相册。
+        「剪辑」可以导入视频、生成字幕、按稿纠错和剪静音。录像会存入「作品」。请及时导出视频与字幕到「文件」或相册。
       </p>
       <h3>添加到主屏幕</h3>
       <p>在 iPhone Safari 打开本页，点分享，再选「添加到主屏幕」。</p>

@@ -27,6 +27,8 @@ public final class Studio extends Activity {
       red = 0xffff575e;
   Lens lens;
   Library library;
+  Membership membership;
+  boolean limitThisTake;
   TextView visibility, format, zoomButton, raw, beauty;
   boolean cameraPage, hidden;
   volatile float zoom = 1f;
@@ -135,7 +137,7 @@ public final class Studio extends Activity {
   TextView effects;
   Prompt prompt, overlay;
   Audio audio;
-  TextView lensButton, clock, status, mode, practice, edit, settings, external, replay;
+  TextView lensButton, clock, status, practice, more, replay;
   View shutter;
   boolean busy, recording, saving, voice = true, resumed, pendingFloat;
   boolean modelReady, modelError;
@@ -194,6 +196,7 @@ public final class Studio extends Activity {
     super.onCreate(savedInstanceState);
     prefs = getSharedPreferences("take", 0);
     looks = new Looks(prefs);
+    membership = new Membership(this);
     voice = prefs.getBoolean("voice", true);
     if (prefs.contains("uri")) recent = Uri.parse(prefs.getString("uri", ""));
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -251,7 +254,7 @@ public final class Studio extends Activity {
     visibility = button(bar, "隐藏提词", () -> showPrompt(hidden));
     raw = button(bar, "原生", () -> preset(false));
     beauty = button(bar, "美颜", () -> preset(true));
-    effects = button(bar, "画面", this::appearance);
+    effects = button(bar, "滤镜", this::appearance);
     zoomButton =
         button(
             bar,
@@ -263,22 +266,50 @@ public final class Studio extends Activity {
     root.addView(bar, -1, dp(50));
     showPrompt(!prefs.getBoolean("hidden", false));
     status = label("", 13, muted);
-    root.addView(status, -1, dp(36));
-    LinearLayout tools = row();
-    tools.setPadding(dp(8), 0, dp(8), 0);
-    edit = button(tools, "写稿", this::write);
-    settings = button(tools, "样式", this::options);
-    mode =
+    root.addView(status, -1, dp(26));
+    more =
         button(
-            tools,
-            "",
+            top,
+            "•••",
             () -> {
-              voice = !voice;
-              prefs.edit().putBoolean("voice", voice).apply();
-              refresh();
+              new AlertDialog.Builder(this)
+                  .setTitle("更多")
+                  .setItems(
+                      new String[] {
+                        "查看与编辑台词",
+                        "提词样式",
+                        voice ? "改为匀速提词" : "改为语音跟读",
+                        "滤镜与背景",
+                        overlay == null ? "悬浮提词" : "收起悬浮窗",
+                        "字幕与剪辑"
+                      },
+                      (d, i) -> {
+                        switch (i) {
+                          case 0:
+                            library.read(currentId, prompt.text);
+                            break;
+                          case 1:
+                            options();
+                            break;
+                          case 2:
+                            voice = !voice;
+                            prefs.edit().putBoolean("voice", voice).apply();
+                            refresh();
+                            break;
+                          case 3:
+                            appearance();
+                            break;
+                          case 4:
+                            floatMode();
+                            break;
+                          case 5:
+                            workshop.menu();
+                            break;
+                        }
+                      })
+                  .show();
             });
-    external = button(tools, "悬浮", this::floatMode);
-    root.addView(tools, -1, dp(50));
+    more.setContentDescription("更多");
     LinearLayout actions = row();
     actions.setPadding(dp(14), 0, dp(14), 0);
     practice =
@@ -316,8 +347,15 @@ public final class Studio extends Activity {
           else begin(true);
         });
     actions.addView(shutter, dp(116), dp(86));
-    replay = button(actions, "剪辑", workshop::menu);
-    root.addView(actions, -1, dp(106));
+    replay =
+        button(
+            actions,
+            "作品",
+            () -> {
+              if (retry != null) workshop.menu();
+              else library.show(1);
+            });
+    root.addView(actions, -1, dp(88));
     setContentView(root);
     library = new Library(this);
     currentId = prefs.getString("currentId", "default");
@@ -353,8 +391,7 @@ public final class Studio extends Activity {
   void refresh() {
     if (isDestroyed()) return;
     boolean idle = !busy && !saving;
-    for (TextView t :
-        new TextView[] {edit, external, lensButton, mode, replay, effects, format, raw, beauty}) {
+    for (TextView t : new TextView[] {more, lensButton, replay, effects, format, raw, beauty}) {
       t.setEnabled(idle);
       t.setAlpha(idle ? 1f : .4f);
     }
@@ -362,14 +399,10 @@ public final class Studio extends Activity {
     beauty.setTextColor(retouch ? mint : white);
     raw.setTextColor(!retouch && looks.grade == 0 && looks.scene == 0 ? mint : white);
     format.setText(Framing.LABELS[prefs.getInt("ratio", lens.clip == null ? 0 : 7)] + " ▾");
-    settings.setEnabled(!recording);
-    settings.setAlpha(recording ? .4f : 1f);
     practice.setText(recording ? (prompt.run ? "暂停提词" : "继续提词") : busy ? "结束排练" : "排练");
-    replay.setText(retry != null ? "重试保存" : "剪辑");
+    replay.setText(retry != null ? "重试保存" : "作品");
     practice.setEnabled((!recording || lens.started) && !saving);
     practice.setAlpha(practice.isEnabled() ? 1 : .4f);
-    mode.setText(voice ? "语音跟读" : "匀速滚动");
-    mode.setTextColor(voice ? mint : white);
     shutter.setContentDescription(recording ? "停止录像" : "开始录像");
     shutter.setEnabled(!saving && (!busy || recording));
     shutter.setAlpha(shutter.isEnabled() ? 1 : .4f);
@@ -385,7 +418,7 @@ public final class Studio extends Activity {
             ? "正在合成声音与画面，请稍候"
             : busy
                 ? (recording
-                    ? (lens.started ? "录制中  ·  保存画面与麦克风声音" : "正在准备麦克风与镜头…")
+                    ? (lens.started ? limitThisTake ? "录制中  ·  03:00 自动保存" : "录制中" : "正在准备麦克风与镜头…")
                     : "排练中  ·  不保存音视频")
                 : modelError
                     ? "语音模型不可用，请使用匀速滚动"
@@ -393,7 +426,8 @@ public final class Studio extends Activity {
                         ? "正在加载本地中文模型…"
                         : lens.clip == null && !allowed(Manifest.permission.CAMERA)
                             ? "点击镜头授权相机，或直接排练"
-                            : "拖动顶部移动  ·  右下角缩放  ·  红键录像");
+                            : (voice ? "语音跟读" : "匀速提词")
+                                + (membership.limited() ? "  ·  免费单次 03:00" : ""));
   }
 
   void chooseLens() {
@@ -486,6 +520,10 @@ public final class Studio extends Activity {
     }
     if (code >= 81 && code <= 83) {
       library.importSource(uri, code);
+      return;
+    }
+    if (code == 84) {
+      library.videos.remember(uri);
       return;
     }
     if (code == 73) {
@@ -691,6 +729,7 @@ public final class Studio extends Activity {
 
   void startClock() {
     if (audio != null) audio.armed = true;
+    limitThisTake = membership.limited();
     since = SystemClock.elapsedRealtime();
     prompt.play(true, voice);
     refresh();
@@ -703,9 +742,19 @@ public final class Studio extends Activity {
         public void run() {
           if (!busy) return;
           long n = (SystemClock.elapsedRealtime() - since) / 1000;
+          if (Limits.expired(limitThisTake, recording, SystemClock.elapsedRealtime() - since)) {
+            stop();
+            notice("已到 3 分钟，正在保存本次录像");
+            return;
+          }
           clock.setText(String.format(Locale.ROOT, "%02d:%02d", n / 60, n % 60));
           clock.setTextColor(recording ? red : mint);
-          main.postDelayed(this, 250);
+          long delay = 250;
+          if (limitThisTake && recording)
+            delay =
+                Math.min(
+                    delay, Math.max(1, Limits.RECORD_MS - (SystemClock.elapsedRealtime() - since)));
+          main.postDelayed(this, delay);
         }
       };
 
@@ -815,7 +864,10 @@ public final class Studio extends Activity {
   }
 
   void write(String id, String initial) {
-    EditText field = new EditText(this);
+    if (!library.canSave(id)) return;
+    AlertDialog.Builder builder =
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert);
+    EditText field = new EditText(builder.getContext());
     field.setMinLines(8);
     field.setMaxLines(15);
     field.setTextSize(19);
@@ -826,27 +878,31 @@ public final class Studio extends Activity {
     LinearLayout container = new LinearLayout(this);
     container.setOrientation(LinearLayout.VERTICAL);
     container.addView(field);
-    TextView clear = label("清空编辑区", 14, muted);
+    TextView clear = label("清空编辑区", 14, library.dim);
     clear.setOnClickListener(v -> field.setText(""));
     container.addView(clear, -1, dp(40));
     AlertDialog editor =
-        new AlertDialog.Builder(this)
+        builder
             .setTitle("口播稿")
             .setView(container)
             .setNegativeButton("取消", null)
             .setNeutralButton(allowed(Manifest.permission.INTERNET) ? "AI 写稿" : "提纲模板", null)
-            .setPositiveButton(
-                "保存",
-                (d, i) -> {
-                  String text = field.getText().toString().trim();
-                  if (text.isEmpty()) {
-                    notice("已保留原稿");
-                    return;
-                  }
-                  library.save(id, text);
-                })
+            .setPositiveButton("保存", null)
             .create();
     editor.show();
+    editor
+        .getButton(AlertDialog.BUTTON_POSITIVE)
+        .setOnClickListener(
+            v -> {
+              String text = field.getText().toString().trim();
+              if (text.isEmpty()) {
+                field.setError("请填写台词");
+                return;
+              }
+              if (!library.canSave(id)) return;
+              library.save(id, text);
+              editor.dismiss();
+            });
     editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> workshop.drafting(field));
   }
 
@@ -956,7 +1012,6 @@ public final class Studio extends Activity {
     try {
       getWindowManager().addView(p, wp);
       overlay = p;
-      external.setText("收起");
       moveTaskToBack(true);
     } catch (Exception ex) {
       notice("系统未允许开启悬浮窗");
@@ -968,7 +1023,6 @@ public final class Studio extends Activity {
       overlay.play(false, false);
       getWindowManager().removeView(overlay);
       overlay = null;
-      external.setText("悬浮");
     }
   }
 
@@ -1008,6 +1062,7 @@ public final class Studio extends Activity {
   protected void onDestroy() {
     dismissFloat();
     if (workshop.job != null) workshop.close();
+    library.videos.io.shutdownNow();
     super.onDestroy();
   }
 }

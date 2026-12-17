@@ -2,11 +2,9 @@ package studio.koubo.prompt;
 
 import android.app.*;
 import android.content.*;
-import android.database.Cursor;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.net.Uri;
-import android.provider.MediaStore;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
@@ -16,14 +14,16 @@ import org.json.*;
 
 final class Library {
   final Studio s;
+  final VideoShelf videos;
   Dialog screen;
   LinearLayout body;
   int tab;
-  final int ink = 0xff132b32, dim = 0xff566b73, teal = 0xff006a60, paper = 0xfff2f6f6;
+  final int ink = 0xff14171d, dim = 0xff747982, teal = 0xff0677ee, paper = 0xffffffff;
   final String[] names = {"首页", "作品", "拍摄", "文案", "我的"};
 
   Library(Studio owner) {
     s = owner;
+    videos = new VideoShelf(this);
   }
 
   int dp(int n) {
@@ -70,13 +70,12 @@ final class Library {
   TextView chip(LinearLayout row, String text, Runnable action) {
     TextView b = s.button(row, text, action);
     b.setTextColor(teal);
-    b.setBackground(s.shape(0xffdeefeb, 14));
+    b.setBackground(s.shape(0xffedf5ff, 14));
     return b;
   }
 
   void start() {
     show(0);
-    choose();
   }
 
   void enter() {
@@ -164,6 +163,7 @@ final class Library {
   }
 
   void show(int index) {
+    videos.generation.incrementAndGet();
     s.cameraPage = false;
     s.lens.close();
     tab = index;
@@ -190,12 +190,13 @@ final class Library {
     LinearLayout h = s.row();
     h.setPadding(dp(20), dp(6), dp(20), 0);
     h.addView(
-        title(index == 0 ? "稿定  /  台词库" : names[index], 23, ink),
+        title(index == 0 ? "台词库" : index == 1 ? "视频库" : names[index], 22, ink),
         new LinearLayout.LayoutParams(0, dp(62), 1));
-    TextView extra = title(index == 0 ? "导入文本" : "使用指南", 15, teal);
+    TextView extra = title(index == 0 ? "导入" : index == 1 ? "导入视频" : "使用指南", 15, teal);
     extra.setOnClickListener(
         v -> {
           if (index == 0) pick(81);
+          else if (index == 1) pick(84);
           else guide();
         });
     h.addView(extra, -2, dp(52));
@@ -204,22 +205,30 @@ final class Library {
     body.setPadding(dp(16), dp(8), dp(16), dp(12));
     root.addView(s.workshop.scroll(body), new LinearLayout.LayoutParams(-1, 0, 1));
     LinearLayout nav = s.row();
-    nav.setBackgroundColor(Color.WHITE);
+    nav.setBackground(s.shape(0xfff7f8fc, 32));
     nav.setPadding(dp(6), dp(6), dp(6), dp(8));
     for (int i = 0; i < 5; i++) {
       final int key = i;
       TextView b =
           s.button(
               nav,
-              i == 2 ? "＋ 拍摄" : names[i],
+              names[i],
               () -> {
                 if (key == 2) choose();
                 else show(key);
               });
-      b.setBackground(s.shape(i == 2 ? teal : tab == i ? 0xffdeefeb : Color.WHITE, 18));
-      b.setTextColor(i == 2 ? Color.WHITE : tab == i ? teal : dim);
+      b.setBackground(s.shape(tab == i ? 0xffe8ebf2 : Color.TRANSPARENT, 24));
+      b.setTextSize(12);
+      b.setTypeface(Typeface.DEFAULT);
+      b.setCompoundDrawables(
+          null, icon(i, tab == i ? teal : i == 2 ? 0xffff435c : ink), null, null);
+      b.setCompoundDrawablePadding(dp(2));
+      b.getLayoutParams().height = dp(54);
+      b.setTextColor(tab == i ? teal : ink);
     }
-    root.addView(nav, -1, dp(68));
+    LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(-1, dp(68));
+    navParams.setMargins(dp(12), 0, dp(12), dp(9));
+    root.addView(nav, navParams);
     screen.setContentView(root);
     Window win = screen.getWindow();
     if (android.os.Build.VERSION.SDK_INT >= 30) win.setDecorFitsSystemWindows(false);
@@ -231,7 +240,7 @@ final class Library {
     screen.show();
     win.setLayout(-1, -1);
     if (tab == 0) home();
-    else if (tab == 1) works();
+    else if (tab == 1) videos.show();
     else if (tab == 3) copy();
     else profile();
   }
@@ -245,7 +254,8 @@ final class Library {
   }
 
   void seed() {
-    if (!s.prefs.contains("library")) save("default", s.prompt.text);
+    if (!s.prefs.contains("library") && !s.prompt.text.equals(Studio.SAMPLE))
+      save("default", s.prompt.text);
   }
 
   void select(String id, String text) {
@@ -272,9 +282,9 @@ final class Library {
   }
 
   void home() {
-    LinearLayout create = card(body, 0xff123b3a);
-    create.addView(title("＋   新建台词", 20, Color.WHITE));
-    create.addView(title("自己写、粘贴文案或生成草稿", 14, 0xffa9e1cf), -1, dp(29));
+    LinearLayout create = card(body, 0xfff3f8ff);
+    create.addView(title("＋   新建台词", 18, teal));
+    create.addView(title("写一篇新的口播稿", 14, dim), -1, dp(29));
     create.setOnClickListener(v -> s.write(null, ""));
     EditText query = new EditText(s);
     query.setHint("搜索标题或正文");
@@ -282,11 +292,11 @@ final class Library {
     query.setHintTextColor(dim);
     query.setSingleLine();
     query.setTextSize(15);
-    query.setBackground(s.shape(0xffe5edee, 15));
+    query.setBackground(s.shape(0xfff3f5f9, 15));
     query.setPadding(dp(14), 0, dp(14), 0);
     body.addView(query, -1, dp(44));
     LinearLayout list = column();
-    list.setPadding(0, dp(16), 0, 0);
+    list.setPadding(0, dp(6), 0, 0);
     body.addView(list);
     query.addTextChangedListener(
         new TextWatcher() {
@@ -308,37 +318,39 @@ final class Library {
       JSONObject entry = all.optJSONObject(i);
       String text = entry.optString("text"), id = entry.optString("id");
       if (!text.contains(q)) continue;
-      LinearLayout c = card(list, Color.WHITE);
-      TextView header = title(text.split("\n", 2)[0], 18, ink);
+      LinearLayout c = column();
+      c.setPadding(dp(5), dp(16), dp(5), dp(8));
+      list.addView(c);
+      View separator = new View(s);
+      separator.setBackgroundColor(0xffebedf1);
+      list.addView(separator, -1, dp(1));
+      int split = text.indexOf('\n');
+      if (split < 0)
+        split = text.offsetByCodePoints(0, Math.min(16, text.codePointCount(0, text.length())));
+      TextView header = title(text.substring(0, split), 18, ink);
       header.setSingleLine();
       header.setEllipsize(TextUtils.TruncateAt.END);
       c.addView(header);
-      TextView desc = title(text.substring(Math.max(0, text.indexOf('\n') + 1)), 14, dim);
+      TextView desc = title(text.substring(split).trim(), 14, dim);
       desc.setMaxLines(2);
       desc.setEllipsize(TextUtils.TruncateAt.END);
       desc.setPadding(0, dp(6), 0, dp(6));
-      c.addView(desc);
-      c.addView(
+      if (desc.length() > 0) c.addView(desc);
+      LinearLayout r = s.row();
+      r.addView(
           title(
               text.length()
-                  + " 字    "
+                  + " 字   "
                   + android.text.format.DateFormat.format("MM/dd HH:mm", entry.optLong("date")),
-              13,
+              12,
               dim),
-          -1,
-          dp(32));
-      LinearLayout r = s.row();
-      chip(r, "编辑", () -> s.write(id, text));
-      chip(
-          r,
-          "开始提词",
-          () -> {
-            select(id, text);
-            s.showPrompt(true);
-            choose();
-          });
+          new LinearLayout.LayoutParams(0, dp(42), 1.55f));
+      TextView edit = chip(r, "编辑", () -> s.write(id, text));
+      edit.setBackgroundColor(Color.TRANSPARENT);
+      TextView go = chip(r, "开始提词", () -> use(id, text));
+      go.setTextSize(14);
       c.addView(r);
-      c.setOnClickListener(v -> s.write(id, text));
+      c.setOnClickListener(v -> read(id, text));
       c.setOnLongClickListener(
           v -> {
             new AlertDialog.Builder(s)
@@ -364,58 +376,137 @@ final class Library {
             return true;
           });
     }
-    if (list.getChildCount() == 0) list.addView(title("没有匹配的台词", 16, dim));
+    if (list.getChildCount() == 0) {
+      if (all.length() == 0)
+        item(list, "示例台词", "轻点查看全文，试试语音跟读", () -> read("default", Studio.SAMPLE));
+      else list.addView(title("没有匹配的台词", 16, dim));
+    }
   }
 
-  void works() {
-    item(body, "导入视频", "生成字幕、按稿纠错和剪静音", () -> s.pickMedia(false, 73));
-    Uri store = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-    try (Cursor cur =
-        s.getContentResolver()
-            .query(
-                store,
-                new String[] {"_id", "_display_name", "duration"},
-                "relative_path=? AND is_pending=0",
-                new String[] {"Movies/稿定/"},
-                "date_added DESC")) {
-      if (cur != null)
-        while (cur.moveToNext()) {
-          Uri video = ContentUris.withAppendedId(store, cur.getLong(0));
-          String name = cur.getString(1);
-          item(
-              body,
-              name,
-              cur.getLong(2) / 1000 + " 秒   ·   播放 / 剪辑 / 分享",
-              () ->
-                  new AlertDialog.Builder(s)
-                      .setTitle(name)
-                      .setItems(
-                          new String[] {"播放", "字幕与剪辑", "分享"},
-                          (d, i) -> {
-                            if (i == 1) {
-                              s.workshop.open(video);
-                              return;
-                            }
-                            try {
-                              Intent call =
-                                  i == 0
-                                      ? new Intent(Intent.ACTION_VIEW)
-                                          .setDataAndType(video, "video/mp4")
-                                      : new Intent(Intent.ACTION_SEND)
-                                          .setType("video/mp4")
-                                          .putExtra(Intent.EXTRA_STREAM, video);
-                              call.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                              s.startActivity(i == 2 ? Intent.createChooser(call, "分享视频") : call);
-                            } catch (Exception ex) {
-                              s.notice("请在相册中打开");
-                            }
-                          })
-                      .show());
-        }
-    } catch (Exception ex) {
-      s.notice("请到相册查看录像");
+  boolean canSave(String id) {
+    JSONArray all = scripts();
+    boolean editing = false;
+    for (int i = 0; i < all.length(); i++)
+      if (all.optJSONObject(i).optString("id").equals(id)) editing = true;
+    if (Limits.allow(s.membership.limited(), all.length(), editing)) return true;
+    s.membership.show("已保存 5 篇台词");
+    return false;
+  }
+
+  void use(String id, String text) {
+    select(id, text);
+    s.showPrompt(true);
+    if (s.cameraPage) {
+      s.refresh();
+      return;
     }
-    if (body.getChildCount() == 1) body.addView(title("暂无作品，录制后可在这里查看", 15, dim));
+    choose();
+  }
+
+  void read(String id, String text) {
+    Dialog d = new Dialog(s, android.R.style.Theme_Material_Light_NoActionBar);
+    LinearLayout content = column();
+    content.setOnApplyWindowInsetsListener(
+        (v, i) -> {
+          v.setPadding(
+              dp(20) + i.getSystemWindowInsetLeft(),
+              dp(8) + i.getSystemWindowInsetTop(),
+              dp(20) + i.getSystemWindowInsetRight(),
+              dp(14) + i.getSystemWindowInsetBottom());
+          return i;
+        });
+    content.setBackgroundColor(Color.WHITE);
+    LinearLayout top = s.row();
+    chip(top, "返回", d::dismiss);
+    TextView count = title(text.length() + " 字", 14, dim);
+    count.setGravity(Gravity.CENTER);
+    top.addView(count, new LinearLayout.LayoutParams(0, dp(55), 1));
+    chip(
+        top,
+        "编辑",
+        () -> {
+          d.dismiss();
+          s.write(id, text);
+        });
+    content.addView(top);
+    TextView prose = title(text, 21, ink);
+    prose.setTypeface(Typeface.DEFAULT);
+    prose.setLineSpacing(dp(7), 1.1f);
+    prose.setTextIsSelectable(true);
+    prose.setPadding(0, dp(16), 0, dp(20));
+    content.addView(s.workshop.scroll(prose), new LinearLayout.LayoutParams(-1, 0, 1));
+    LinearLayout bottom = s.row();
+    TextView action =
+        chip(
+            bottom,
+            "开始提词",
+            () -> {
+              d.dismiss();
+              use(id, text);
+            });
+    action.setBackground(s.shape(teal, 25));
+    action.setTextColor(Color.WHITE);
+    content.addView(bottom);
+    d.setContentView(content);
+    d.getWindow()
+        .getDecorView()
+        .setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    d.show();
+    d.getWindow().setLayout(-1, -1);
+  }
+
+  Drawable icon(int i, int color) {
+    Bitmap bm = Bitmap.createBitmap(dp(25), dp(25), Bitmap.Config.ARGB_8888);
+    Canvas c = new Canvas(bm);
+    c.scale(dp(25) / 24f, dp(25) / 24f);
+    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    p.setColor(color);
+    p.setStrokeWidth(2);
+    p.setStrokeCap(Paint.Cap.ROUND);
+    p.setStrokeJoin(Paint.Join.ROUND);
+    p.setStyle(Paint.Style.STROKE);
+    if (i == 0) {
+      Path a = new Path();
+      a.moveTo(2, 11);
+      a.lineTo(12, 3);
+      a.lineTo(22, 11);
+      a.moveTo(5, 10);
+      a.lineTo(5, 21);
+      a.lineTo(10, 21);
+      a.lineTo(10, 15);
+      a.lineTo(14, 15);
+      a.lineTo(14, 21);
+      a.lineTo(19, 21);
+      a.lineTo(19, 10);
+      c.drawPath(a, p);
+    }
+    if (i == 1) {
+      c.drawRoundRect(2, 4, 22, 20, 3, 3, p);
+      p.setStyle(Paint.Style.FILL);
+      Path a = new Path();
+      a.moveTo(10, 8);
+      a.lineTo(16, 12);
+      a.lineTo(10, 16);
+      a.close();
+      c.drawPath(a, p);
+    }
+    if (i == 2) {
+      c.drawRoundRect(1, 3, 23, 21, 5, 5, p);
+      c.drawLine(7, 12, 17, 12, p);
+      c.drawLine(12, 7, 12, 17, p);
+    }
+    if (i == 3) {
+      c.drawRoundRect(5, 2, 19, 22, 2, 2, p);
+      for (int y : new int[] {8, 12, 16}) c.drawLine(9, y, 15, y, p);
+    }
+    if (i == 4) {
+      c.drawCircle(12, 7, 4, p);
+      c.drawArc(new RectF(4, 14, 20, 28), 180, 180, false, p);
+    }
+    Drawable d = new BitmapDrawable(s.getResources(), bm);
+    d.setBounds(0, 0, dp(25), dp(25));
+    return d;
   }
 
   void pick(int code) {
@@ -500,14 +591,14 @@ final class Library {
   }
 
   void profile() {
-    item(body, "稿定   0.5.0", "开源免费  ·  台词保存在本机", null);
+    s.membership.profile(this);
     item(body, "提词样式", "字号、透明度与匀速滚动速度", s::options);
     item(body, "悬浮提词", "在其他相机应用上方显示台词", s::floatMode);
-    item(body, "找回录制", "查看 Movies/稿定 下的作品", () -> show(1));
+    item(body, "视频库", "查看本机作品", () -> show(1));
     item(body, "使用教程", "从新建台词到录制与导出", this::guide);
     item(
         body,
-        "开源项目与电脑版",
+        "稿定 0.6 · 开源项目与电脑版",
         "前往 GitHub 查看版本与下载",
         () -> {
           try {

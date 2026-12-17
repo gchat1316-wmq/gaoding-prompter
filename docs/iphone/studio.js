@@ -34,7 +34,10 @@ const store = (key, value) => {
 let toastTimer;
 function tell(text) {
   const toast = $("toast");
-  (document.querySelector("dialog[open]") || document.body).append(toast);
+  (
+    Array.from(document.querySelectorAll("dialog[open]")).at(-1) ||
+    document.body
+  ).append(toast);
   toast.hidden = false;
   toast.textContent = text;
   clearTimeout(toastTimer);
@@ -206,6 +209,10 @@ click("saveText", () => {
   store("text", value);
   setScript(value);
   $("writer").close();
+  if (!$("desk").hidden) {
+    $("search").value = "";
+    home(0);
+  }
 });
 $("writer").onclose = () => ($("secret").value = "");
 click("adopt", () => {
@@ -315,7 +322,8 @@ function lock(yes) {
     "shutter",
     "play",
     "edit",
-    "library",
+    "goHome",
+    "moreBtn",
     "selectLens",
     "look",
     "aspect",
@@ -440,7 +448,8 @@ function live(yes) {
     "switch",
     "help",
     "voice",
-    "library",
+    "goHome",
+    "moreBtn",
     "selectLens",
     "look",
     "aspect",
@@ -484,16 +493,18 @@ click("shutter", async () => {
       else w.release();
     })
     .catch(() => {});
-  stat("录制中 · 最长 3 分钟 · 请保持页面在前台");
+  const capped = limited();
+  stat(capped ? "录制中 · 03:00 自动保存" : "录制中 · 请保持页面在前台");
   clock = setInterval(() => {
     const t = (performance.now() - start) / 1000;
     $("time").textContent = seconds(t);
-    if (t >= 180) stopRecording();
+    if (capped && t >= 180) stopRecording();
   }, 250);
   try {
     const blob = await recording.result;
     openMedia(blob);
     show("editor");
+    void keep(blob, "录像");
   } finally {
     recording?.canvasTrack?.stop();
     recording = null;
@@ -564,7 +575,11 @@ $("editor").oncancel = (e) => {
 click("choose", () => $("picker").click());
 $("picker").onchange = (e) => {
   const file = e.target.files[0];
-  if (file) openMedia(file);
+  if (file) {
+    openMedia(file);
+    if (!$("editor").open) show("editor");
+    void keep(file, file.name);
+  }
   e.target.value = "";
 };
 click("demo", async () => {
@@ -669,6 +684,7 @@ click("render", async () => {
       (p) => ($("render").textContent = "保持前台 · " + p + "%"),
     );
     filename = clipName(file);
+    void keep(file, "成片");
     $("outputs").hidden = false;
     $("outputs").scrollIntoView({ block: "nearest" });
   } finally {
@@ -688,11 +704,17 @@ function entries() {
     const saved = JSON.parse(get("library", "null"));
     if (Array.isArray(saved)) return saved;
   } catch {}
-  return [{ id: "first", text: get("text", sample) }];
+  return get("text", "") ? [{ id: "first", text: get("text", sample) }] : [];
 }
 function saveEntry(text) {
   const id = editingId || crypto.randomUUID();
-  const next = [{ id, text }, ...entries().filter((row) => row.id !== id)];
+  const rows = entries();
+  const others = rows.filter((row) => row.id !== id);
+  if (limited() && others.length >= 5 && !rows.some((row) => row.id === id)) {
+    plans(true);
+    return false;
+  }
+  const next = [{ id, text, date: Date.now() }, ...others];
   try {
     localStorage.setItem("gd-library", JSON.stringify(next));
   } catch {
@@ -703,49 +725,328 @@ function saveEntry(text) {
   store("selected", id);
   return true;
 }
+const limited = () => get("preview", "0") === "1";
+function plans(full = false) {
+  $("planHeading").textContent = full ? "已达到 5 篇台词上限" : "稿定会员";
+  show("plans");
+}
+function profile() {
+  $("preview").checked = limited();
+  $("membership").hidden = !limited();
+  $("planInfo").textContent = limited()
+    ? "免费版每次录制 3 分钟，最多保存 5 篇台词。预览不会扣费。"
+    : "关闭时不限录像时长和台词数量。";
+}
+$("preview").onchange = () => {
+  store("preview", $("preview").checked ? "1" : "0");
+  profile();
+};
+click("membership", () => plans());
+click("guideBtn", () => show("guide"));
+click("styleBtn", () => show("styler"));
+click("aiText", () => {
+  create("");
+  $("writer").querySelector("details").open = true;
+});
+click("importText", () => $("textPicker").click());
+click("cleanText", () => {
+  const text = $("copyText")
+    .value.replace(/https?:\/\/\S+/g, "")
+    .trim();
+  if (!text || text.length > 10000) return tell("请提供一万字以内的文案正文");
+  create(text);
+});
+function action(label, fn) {
+  const btn = document.createElement("button");
+  btn.textContent = label;
+  btn.onclick = fn;
+  return btn;
+}
+function use(row) {
+  selected = row.id;
+  store("selected", selected);
+  store("text", row.text);
+  setScript(row.text);
+  visibility(true);
+  side(front);
+  show("chooser");
+}
+function edit(row) {
+  editingId = row.id;
+  $("script").value = row.text;
+  show("writer");
+}
+function read(row) {
+  $("fullText").textContent = row.text;
+  $("remove").hidden = !entries().some((r) => r.id === row.id);
+  $("change").onclick = () => {
+    $("reading").close();
+    edit(row);
+  };
+  $("use").onclick = () => {
+    $("reading").close();
+    use(row);
+  };
+  $("remove").onclick = () => {
+    if (!confirm("删除这篇台词？")) return;
+    const next = entries().filter((r) => r.id !== row.id);
+    try {
+      localStorage.setItem("gd-library", JSON.stringify(next));
+    } catch {
+      return tell("无法删除，请重试");
+    }
+    if (row.id === selected) {
+      selected = next[0]?.id || "first";
+      const text = next[0]?.text || sample;
+      store("selected", selected);
+      store("text", text);
+      setScript(text);
+    }
+    $("reading").close();
+    drawEntries();
+  };
+  show("reading");
+  $("reading").scrollTop = 0;
+}
 function drawEntries() {
   const list = $("entries");
   list.replaceChildren();
-  for (const row of entries()) {
-    if (!row.text.includes($("search").value.trim())) continue;
-    const btn = document.createElement("button"),
-      heading = document.createElement("b"),
-      summary = document.createElement("small");
-    btn.className = "option";
-    heading.textContent = row.text.split("\n")[0];
-    summary.textContent = row.text.length + " 字 · 点击开始提词";
-    btn.append(heading, summary);
-    btn.onclick = () => {
-      selected = row.id;
-      store("selected", selected);
-      store("text", row.text);
-      setScript(row.text);
-      visibility(true);
-      $("scripts").close();
-    };
-    list.append(btn);
+  const rows = entries();
+  const q = $("search").value.trim().toLowerCase();
+  for (const row of rows) {
+    if (!row.text.toLowerCase().includes(q)) continue;
+    const el = document.createElement("article"),
+      heading = document.createElement("strong"),
+      summary = document.createElement("span"),
+      meta = document.createElement("small");
+    const [title, ...rest] = row.text.split("\n");
+    heading.textContent = title.slice(0, 26);
+    summary.textContent = rest.join(" ").trim() || title.slice(26);
+    const content = action("", () => read(row));
+    content.append(heading, summary);
+    meta.textContent =
+      row.text.length +
+      " 字" +
+      (row.date
+        ? "　" +
+          new Date(row.date).toLocaleDateString("zh-CN", {
+            month: "numeric",
+            day: "numeric",
+          }) +
+          " " +
+          new Date(row.date).toTimeString().slice(0, 5)
+        : "");
+    el.append(
+      content,
+      meta,
+      action("编辑", () => edit(row)),
+      action("▷ 开始提词", () => use(row)),
+    );
+    list.append(el);
   }
-  if (!list.childElementCount) list.textContent = "没有匹配的台词";
+  if (!rows.length && !q) {
+    const example = action("示例台词　·　轻点查看全文", () =>
+      read({ id: "first", text: sample }),
+    );
+    example.className = "rowBtn";
+    list.append(example);
+  } else if (!list.childElementCount) list.textContent = "没有匹配的台词";
 }
-function library() {
+let pageIndex = 0;
+function home(n) {
+  pageIndex = n;
+  cam.pause();
+  $("desk").hidden = false;
+  document.querySelector("main").inert = true;
+  $("pageName").textContent = ["台词库", "视频库", "", "文案", "我的"][n];
+  $("loadText").hidden = n !== 0;
+  $("loadMovie").hidden = n !== 1;
+  for (const i of [0, 1, 3, 4]) {
+    $("page" + i).hidden = i !== n;
+    $("nav" + i).setAttribute("aria-current", i === n ? "page" : "false");
+  }
+  $("pages").scrollTop = 0;
+  clearShelf();
+  if (n === 0) drawEntries();
+  if (n === 1) gallery();
+  if (n === 4) profile();
+}
+function studio() {
+  clearShelf();
+  $("desk").hidden = true;
+  document.querySelector("main").inert = false;
+  stat(
+    limited()
+      ? "免费单次 03:00 · 到时自动保存"
+      : "拖动顶部移动提词窗 · 右下角调整大小",
+  );
+}
+for (const n of [0, 1, 3, 4]) click("nav" + n, () => home(n));
+click("nav2", () => {
+  side(front);
+  show("chooser");
+});
+click("rehearse", () => {
+  $("chooser").close();
+  studio();
+  closeCamera();
+  visibility(true);
+});
+click("goHome", () => {
   stopAuto();
-  stopSpeech();
-  $("search").value = "";
-  drawEntries();
-  show("scripts");
-}
-click("library", library);
+  closeCamera();
+  home(0);
+});
 click("browse", () => {
   $("chooser").close();
-  library();
+  stopAuto();
+  closeCamera();
+  home(0);
 });
+click("moreBtn", () => show("more"));
+$("more").addEventListener(
+  "click",
+  (e) => {
+    if (e.target.closest("button")) $("more").close();
+  },
+  true,
+);
 $("search").oninput = drawEntries;
 function create(value) {
-  editingId = null;
-  $("scripts").close();
-  $("script").value = value;
-  show("writer");
+  if (limited() && entries().length >= 5) return plans(true);
+  edit({ id: null, text: value });
 }
+
+// Keep video bytes in IndexedDB. No files are sent to a server.
+function videos(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("gaoding-videos", 1);
+    open.onupgradeneeded = () =>
+      open.result.createObjectStore("clips", { autoIncrement: true });
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction("clips", mode);
+        tx.onabort = () => reject(tx.error);
+        const req = fn(tx.objectStore("clips"));
+        tx.oncomplete = () => resolve(req.result);
+      } catch (e) {
+        reject(e);
+      } finally {
+        db.close();
+      }
+    };
+  });
+}
+async function keep(blob, title) {
+  try {
+    const meta = { title, date: Date.now() };
+    try {
+      await videos("readwrite", (clips) => clips.add({ ...meta, blob }));
+    } catch (error) {
+      // Ephemeral WebKit stores can persist typed bytes but reject Blob objects.
+      if (
+        !["UnknownError", "DataCloneError", "NotSupportedError"].includes(
+          error.name,
+        ) ||
+        blob.size > 250 * 1024 * 1024
+      )
+        throw error;
+      const bytes = await blob.arrayBuffer();
+      await videos("readwrite", (clips) =>
+        clips.add({ ...meta, bytes, type: blob.type }),
+      );
+    }
+    if (!$("desk").hidden && pageIndex === 1) gallery();
+    return true;
+  } catch {
+    tell("视频未存入作品，请在剪辑中手动保存原片或成片。");
+    return false;
+  }
+}
+let shelfVersion = 0;
+const urls = [];
+function clearShelf() {
+  ++shelfVersion;
+  $("shelf").replaceChildren();
+  urls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+}
+async function gallery() {
+  clearShelf();
+  const version = shelfVersion,
+    shelf = $("shelf");
+  try {
+    const ids = await videos("readonly", (clips) => clips.getAllKeys());
+    if (version !== shelfVersion) return;
+    if (!ids.length) {
+      shelf.textContent = "还没有作品，拍一段视频或从手机导入。";
+      return;
+    }
+    const more = action("加载更多", async () => {
+      more.remove();
+      for (let i = 0; i < 10 && ids.length; i++) {
+        const id = ids.pop(),
+          row = await videos("readonly", (clips) => clips.get(id));
+        if (version !== shelfVersion) return;
+        if (!row) continue;
+        if (row.bytes) {
+          row.blob = new Blob([row.bytes], { type: row.type });
+          delete row.bytes;
+        }
+        const tile = document.createElement("div"),
+          v = document.createElement("video"),
+          label = document.createElement("span");
+        const url = URL.createObjectURL(row.blob);
+        urls.push(url);
+        v.preload = "metadata";
+        v.muted = true;
+        v.playsInline = true;
+        v.src = url + "#t=0.1";
+        label.textContent = "▶";
+        v.onloadedmetadata = () => {
+          if (Number.isFinite(v.duration))
+            label.textContent = "▶ " + seconds(v.duration);
+        };
+        const watch = action("", () => {
+          openMedia(row.blob);
+          show("editor");
+        });
+        watch.ariaLabel = "播放与剪辑 " + row.title;
+        watch.append(v, label);
+        const item = document.createElement("small");
+        item.textContent =
+          row.title +
+          " · " +
+          new Date(row.date).toLocaleDateString("zh-CN", {
+            month: "numeric",
+            day: "numeric",
+          });
+        tile.append(
+          watch,
+          item,
+          action("移除", async () => {
+            if (!confirm("从作品移除此视频？已导出到手机的文件会保留。"))
+              return;
+            try {
+              await videos("readwrite", (clips) => clips.delete(id));
+              gallery();
+            } catch (e) {
+              warn(e);
+            }
+          }),
+        );
+        shelf.append(tile);
+      }
+      if (ids.length) shelf.append(more);
+    });
+    await more.onclick();
+  } catch {
+    if (version === shelfVersion)
+      shelf.textContent = "浏览器存储不可用。请及时导出视频。";
+  }
+}
+click("loadMovie", () => $("picker").click());
 click("create", () => create(""));
 click("loadText", () => $("textPicker").click());
 $("textPicker").onchange = async (e) => {
@@ -851,6 +1152,7 @@ click("front", () => side(true));
 click("back", () => side(false));
 async function openLens(retouch) {
   $("chooser").close();
+  studio();
   beauty = retouch;
   updateLook();
   await camera(false);
@@ -872,4 +1174,4 @@ click("zoom", () => {
   startDraw();
 });
 $("aspect").onchange = startDraw;
-show("chooser");
+home(0);

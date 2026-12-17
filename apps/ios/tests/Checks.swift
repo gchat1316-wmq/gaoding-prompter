@@ -5,6 +5,14 @@ import Foundation
 @main
 struct Checks {
   static func main() async throws {
+    let saved = (1...6).map { Manuscript(text: String($0)) }
+    precondition(FreePreview.duration == 180)
+    for n in 0...6 {
+      let library = Array(saved.prefix(n))
+      precondition(FreePreview.permits(library, limited: true) == (n < 5))
+      precondition(FreePreview.permits(library, limited: false))
+      precondition(FreePreview.permits(library, limited: true, id: saved[0].id))
+    }
     let portrait = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 720, height: 1280))
     for (index, size) in [
       (0, CGSize(width: 720, height: 1280)), (1, CGSize(width: 720, height: 406)),

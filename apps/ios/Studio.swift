@@ -10,6 +10,7 @@ let accent = Color(red: 0.46, green: 0.95, blue: 0.8)
 }
 
 struct StudioView: View {
+  @AppStorage("previewLimits") var limited = false
   @ObservedObject var phone: Mobile
   var exit: () -> Void
   @AppStorage("hidden") private var hidden = false
@@ -85,14 +86,6 @@ struct StudioView: View {
           })
     }.offset(x: x, y: y)
   }
-  func tools(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      VStack(spacing: 5) {
-        Image(systemName: icon).font(.title3)
-        Text(title).font(.caption)
-      }.frame(maxWidth: .infinity, minHeight: 47)
-    }
-  }
   var body: some View {
     VStack(spacing: 10) {
       HStack {
@@ -119,8 +112,27 @@ struct StudioView: View {
         Spacer()
         if phone.recording {
           Text(phone.started, style: .timer).monospacedDigit().foregroundStyle(.red)
+        } else if limited {
+          Text("限 3 分钟").font(.caption)
         }
         if phone.working { ProgressView() }
+        Menu {
+          Button("编辑台词") {
+            pace = false
+            phone.stopSpeech()
+            sheet = 1
+          }.disabled(phone.recording)
+          Button("提词样式") { sheet = 2 }
+          Button("美颜与滤镜") { sheet = 3 }
+          Button("回到开头") { phone.line = 0 }
+          Button("剪辑") {
+            pace = false
+            phone.shut()
+            sheet = 4
+          }.disabled(phone.recording)
+        } label: {
+          Image(systemName: "ellipsis.circle").frame(width: 44, height: 44).accessibilityLabel("更多")
+        }.disabled(phone.working)
         Button(phone.active ? "切换镜头" : "打开镜头") { phone.open(phone.active) }.disabled(
           phone.working || phone.recording)
       }
@@ -155,25 +167,13 @@ struct StudioView: View {
       }.font(.subheadline).buttonStyle(.bordered)
       Text(phone.status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
       HStack {
-        tools("写稿", "square.and.pencil") {
-          pace = false
-          phone.stopSpeech()
-          sheet = 1
-        }.disabled(phone.recording)
-        tools(phone.following ? "停止跟读" : "语音跟读", "waveform") {
-          pace = false
-          phone.voice()
-        }
-        tools("样式", "textformat.size") { sheet = 2 }
-        tools("画面", "camera.filters") { sheet = 3 }
-        tools("回开头", "backward.end") { phone.line = 0 }
-      }.disabled(phone.working)
-      HStack {
         Button(pace ? "暂停滚动" : "匀速排练") {
           phone.stopSpeech()
           pace.toggle()
         }.frame(maxWidth: .infinity)
-        Button(action: phone.record) {
+        Button {
+          phone.record(limited: limited)
+        } label: {
           ZStack {
             Circle().stroke(.white, lineWidth: 3).frame(width: 68, height: 68)
             RoundedRectangle(cornerRadius: phone.recording ? 6 : 29).fill(.red).frame(
@@ -181,11 +181,10 @@ struct StudioView: View {
           }
         }.accessibilityLabel(phone.recording ? "停止录像" : "开始录像").disabled(
           !phone.active || phone.working)
-        Button("剪辑") {
+        Button(phone.following ? "停止跟读" : "语音跟读") {
           pace = false
-          phone.shut()
-          sheet = 4
-        }.frame(maxWidth: .infinity).disabled(phone.working || phone.recording)
+          phone.voice()
+        }.frame(maxWidth: .infinity).disabled(phone.working)
       }.padding(.vertical, 5)
     }.padding(.horizontal, 14).background(Color(red: 0.06, green: 0.085, blue: 0.09))
       .task(id: pace) {
@@ -247,6 +246,8 @@ struct StudioView: View {
 }
 
 struct WriteView: View {
+  @AppStorage("previewLimits") var limited = false
+  @State private var plans = false
   @ObservedObject var phone: Mobile
   let entry: Manuscript
   @Environment(\.dismiss) var dismiss
@@ -263,7 +264,7 @@ struct WriteView: View {
     NavigationStack {
       Form {
         Section("口播稿") { TextEditor(text: $text).frame(minHeight: 170) }
-        Section("AI 写稿") {
+        DisclosureGroup("AI 写稿") {
           TextField("主题、听众和要点", text: $theme, axis: .vertical)
           if Draft.available { Toggle("使用自选接口", isOn: $online) }
           if online {
@@ -298,12 +299,18 @@ struct WriteView: View {
           ToolbarItem(placement: .cancellationAction) { Button("返回") { dismiss() } }
           ToolbarItem(placement: .confirmationAction) {
             Button("保存") {
+              guard
+                FreePreview.permits(phone.library, limited: limited, id: entry.id)
+              else {
+                plans = true
+                return
+              }
               phone.save(text, id: entry.id)
               dismiss()
             }.disabled(Caption.plain(text).isEmpty || text.count > 10000)
           }
         }
-    }.onAppear { text = entry.text }
+    }.onAppear { text = entry.text }.sheet(isPresented: $plans) { PlanView(full: true) }
   }
 }
 
@@ -311,7 +318,12 @@ struct DeskView: View {
   @StateObject private var phone = Mobile()
   @State private var tab = 0
   @State private var camera = false
-  @State private var chooser = true
+  @State private var chooser = false
+  @AppStorage("previewLimits") var limited = false
+  @State private var reading: Manuscript?
+  @State private var afterReading: (() -> Void)?
+  @State private var plans = false
+  @State private var addingVideo = false
   @State private var editor: Manuscript?
   @State private var clip = false
   @State private var search = ""
@@ -324,7 +336,7 @@ struct DeskView: View {
   @State private var deletion: Manuscript?
   @AppStorage("front") var front = true
   @AppStorage("hidden") var hidden = false
-  let brand = Color(red: 0.03, green: 0.4, blue: 0.36)
+  let brand = Color.blue
   var body: some View {
     Group {
       if camera {
@@ -341,7 +353,7 @@ struct DeskView: View {
             case 4: profile
             default: home
             }
-          }.navigationTitle(["稿定 · 台词库", "作品", "拍摄", "文案", "我的"][tab])
+          }.navigationTitle(["台词库", "视频库", "拍摄", "文案", "我的"][tab])
             .safeAreaInset(edge: .bottom) {
               HStack {
                 nav(0, "首页", "house.fill")
@@ -374,6 +386,43 @@ struct DeskView: View {
             ToolbarItem(placement: .cancellationAction) { Button("返回首页") { chooser = false } }
           }
       }.tint(brand).presentationDetents([.height(450), .large]).presentationDragIndicator(.visible)
+    }
+    .sheet(isPresented: $plans) {
+      PlanView(full: tab != 4 && phone.library.count >= FreePreview.capacity)
+    }
+    .sheet(
+      item: $reading,
+      onDismiss: {
+        afterReading?()
+        afterReading = nil
+      }
+    ) { m in
+      NavigationStack {
+        ScrollView {
+          Text(m.text).font(.title3).lineSpacing(8).frame(maxWidth: .infinity, alignment: .leading)
+            .padding().textSelection(.enabled)
+        }
+        .navigationTitle("台词全文").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) { Button("返回") { reading = nil } }
+          ToolbarItem(placement: .confirmationAction) {
+            Button("编辑") {
+              afterReading = { editor = m }
+              reading = nil
+            }
+          }
+        }
+        .safeAreaInset(edge: .bottom) {
+          Button("开始提词") {
+            afterReading = {
+              phone.select(m)
+              hidden = false
+              chooser = true
+            }
+            reading = nil
+          }.buttonStyle(.borderedProminent).padding()
+        }
+      }
     }
     .sheet(item: $editor) { m in
       WriteView(phone: phone, entry: m).tint(brand).onDisappear {
@@ -423,7 +472,7 @@ struct DeskView: View {
         Image(systemName: image).font(n == 2 ? .title : .title3)
         Text(name).font(.caption)
       }
-      .foregroundStyle(n == tab || n == 2 ? brand : Color.secondary).frame(
+      .foregroundStyle(n == 2 ? Color.pink : n == tab ? brand : Color.primary).frame(
         maxWidth: .infinity, minHeight: 50
       )
       .background(n == tab ? brand.opacity(0.09) : .clear, in: Capsule())
@@ -432,27 +481,42 @@ struct DeskView: View {
   var home: some View {
     List {
       Button {
-        editor = Manuscript(text: "")
+        if !FreePreview.permits(phone.library, limited: limited) {
+          plans = true
+        } else {
+          editor = Manuscript(text: "")
+        }
       } label: {
         Label("新建台词", systemImage: "square.and.pencil").font(.headline).padding(.vertical, 8)
+      }
+      if phone.library.isEmpty && search.isEmpty {
+        Button("示例台词　·　轻点查看全文") { reading = Manuscript(text: Mobile.example) }.foregroundStyle(
+          .secondary)
       }
       ForEach(
         phone.library.filter { search.isEmpty || $0.text.localizedCaseInsensitiveContains(search) }
       ) { m in
         VStack(alignment: .leading, spacing: 8) {
           Button {
-            editor = m
+            reading = m
           } label: {
             VStack(alignment: .leading, spacing: 6) {
-              Text(String(m.text.prefix(while: { !$0.isNewline }))).font(.headline).lineLimit(1)
-              Text(m.text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+              let title = m.text.prefix(while: { !$0.isNewline }).prefix(16)
+              let body = String(m.text.dropFirst(title.count)).trimmingCharacters(
+                in: .whitespacesAndNewlines)
+              Text(title).font(.headline).lineLimit(1)
+              if !body.isEmpty {
+                Text(body).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+              }
             }.frame(maxWidth: .infinity, alignment: .leading)
           }.buttonStyle(.plain)
           HStack {
-            Text("\(m.text.count) 字 · " + m.date.formatted(date: .numeric, time: .shortened)).font(
-              .caption
-            ).foregroundStyle(.secondary)
+            Text("\(m.text.count) 字 · " + m.date.formatted(.dateTime.month().day().hour().minute()))
+              .lineLimit(1).font(
+                .caption
+              ).foregroundStyle(.secondary)
             Spacer()
+            Button("编辑") { editor = m }.buttonStyle(.borderless)
             Button("开始提词") {
               phone.select(m)
               hidden = false
@@ -461,7 +525,7 @@ struct DeskView: View {
           }
         }.padding(.vertical, 6).swipeActions { Button("删除", role: .destructive) { deletion = m } }
       }
-    }.searchable(text: $search, prompt: "搜索标题或正文")
+    }.listStyle(.plain).searchable(text: $search, prompt: "搜索标题或正文")
       .toolbar {
         ToolbarItem(placement: .primaryAction) {
           Button("导入") {
@@ -486,30 +550,64 @@ struct DeskView: View {
     { date($0) > date($1) }
   }
   var works: some View {
-    List {
-      Button("导入视频与字幕剪辑") {
-        phone.last = nil
-        clip = true
+    ScrollView {
+      if pending { ProgressView("正在导入…") }
+      if !notice.isEmpty { Text(notice).foregroundStyle(.secondary) }
+      if files.isEmpty {
+        ContentUnavailableView(
+          "暂无作品", systemImage: "film", description: Text("拍摄完成后会自动保存到这里，也可以从文件导入视频。"))
       }
-      if files.isEmpty { Text("录制的作品会保存在这里").foregroundStyle(.secondary) }
-      ForEach(files, id: \.self) { url in
-        VStack(alignment: .leading, spacing: 10) {
-          Text(url.lastPathComponent).font(.headline)
-          HStack {
-            Button("播放与剪辑") {
+      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 18) {
+        ForEach(files, id: \.self) { url in
+          VStack(alignment: .leading, spacing: 6) {
+            Button {
               phone.last = url
               clip = true
+            } label: {
+              MovieCover(url: url)
+            }.buttonStyle(.plain)
+            HStack {
+              Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle).font(.caption)
+              Spacer()
+              let sub = url.deletingPathExtension().appendingPathExtension("srt")
+              if FileManager.default.fileExists(atPath: sub.path) {
+                ShareLink(item: sub) { Text("字幕").font(.caption) }
+              }
+              ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
             }
-            Spacer()
-            ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
-            let sub = url.deletingPathExtension().appendingPathExtension("srt")
-            if FileManager.default.fileExists(atPath: sub.path) {
-              ShareLink(item: sub) { Text("字幕") }
-            }
-          }.buttonStyle(.borderless)
+          }
         }
+      }.padding(.horizontal)
+    }
+    .toolbar { Button("导入视频") { addingVideo = true }.disabled(pending) }
+    .fileImporter(isPresented: $addingVideo, allowedContentTypes: [.movie]) { result in
+      pending = true
+      notice = ""
+      Task { @MainActor in
+        defer { pending = false }
+        do {
+          let url = try result.get()
+          let imported = try await Task.detached {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let ext = url.pathExtension.lowercased()
+            guard ["mp4", "mov", "m4v"].contains(ext),
+              try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true,
+              try await AVURLAsset(url: url).load(.isPlayable)
+            else { throw CameraError("请选择可播放的 MP4、MOV 或 M4V 视频") }
+            let dest = Mobile.destination(ext)
+            try FileManager.default.copyItem(at: url, to: dest)
+            return dest
+          }.value
+          phone.last = imported
+          reload()
+        } catch { notice = error.localizedDescription }
       }
-    }.onAppear(perform: reload)
+    }
+    .onAppear {
+      notice = ""
+      reload()
+    }
   }
   var copyPage: some View {
     Form {
@@ -548,6 +646,12 @@ struct DeskView: View {
   }
   var profile: some View {
     Form {
+      Section {
+        Toggle("收费预览", isOn: $limited)
+        if limited { Button("稿定会员 ›") { plans = true } }
+      } footer: {
+        Text(limited ? "预览中 · 单次录像 3 分钟，最多 5 篇台词。不会扣费。" : "关闭时不限录像时长和台词数量。")
+      }
       Section("拍摄设置") {
         Toggle("默认使用前置镜头", isOn: $front)
         Toggle("隐藏提词窗", isOn: $hidden)
@@ -557,7 +661,7 @@ struct DeskView: View {
         Text("选好镜头后，点比例切换构图。拖提词窗顶部移动，右下角缩放。红键录像，随时可以隐藏或显示台词。")
         Button("查看本机作品") { tab = 1 }
       }
-      Section("稿定 0.5.0 · 开源免费") {
+      Section("稿定 0.6.0 · 开源免费") {
         Link(
           "电脑版与源代码", destination: URL(string: "https://github.com/gchat1316-wmq/gaoding-prompter")!)
       }
@@ -570,6 +674,10 @@ struct DeskView: View {
       return
     }
     notice = ""
+    if !FreePreview.permits(phone.library, limited: limited) {
+      plans = true
+      return
+    }
     editor = Manuscript(text: text)
   }
   func pick(_ type: UTType) {
@@ -604,5 +712,82 @@ struct DeskView: View {
         draft(source)
       } catch { notice = error.localizedDescription }
     }
+  }
+}
+
+struct MovieCover: View {
+  let url: URL
+  @State private var frame: CGImage?
+  @State private var duration = ""
+  var body: some View {
+    Color.black.aspectRatio(0.85, contentMode: .fit)
+      .overlay { if let frame { Image(decorative: frame, scale: 1).resizable().scaledToFill() } }
+      .clipped()
+      .overlay {
+        Image(systemName: "play.circle.fill").font(.largeTitle).foregroundStyle(.white).shadow(
+          radius: 4)
+      }
+      .overlay(alignment: .bottomTrailing) {
+        Text(duration).font(.caption.monospacedDigit()).foregroundStyle(.white).padding(5)
+          .background(.black.opacity(0.5), in: Capsule()).padding(6)
+      }
+      .clipShape(RoundedRectangle(cornerRadius: 16))
+      .accessibilityLabel("播放与剪辑 " + duration)
+      .task(id: url) {
+        let asset = AVURLAsset(url: url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 540, height: 540)
+        if let seconds = try? await asset.load(.duration).seconds, seconds.isFinite {
+          duration = String(format: "%02d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+        }
+        frame = try? await generator.image(at: .zero).image
+      }
+  }
+}
+
+struct PlanView: View {
+  let full: Bool
+  @Environment(\.dismiss) var dismiss
+  @State private var selected = 1
+  let prices = ["¥38 / 周", "¥188 / 年", "¥398 一次性"]
+  var body: some View {
+    ScrollView {
+      VStack(spacing: 16) {
+        HStack {
+          Button("关闭") { dismiss() }
+          Spacer()
+          Text("收费预览").foregroundStyle(.secondary)
+        }
+        Image(systemName: "crown.fill").foregroundStyle(.blue).font(.largeTitle).padding(.top, 32)
+        Text(full ? "已达到 5 篇台词上限" : "稿定会员").font(.title.bold())
+        Text("会员不限录制时长和台词数量").foregroundStyle(.secondary)
+        Text("免费版每次录制 3 分钟，最多保存 5 篇台词。").font(.footnote).padding(.bottom, 24)
+        ForEach(prices.indices, id: \.self) { i in
+          Button {
+            selected = i
+          } label: {
+            HStack {
+              Image(systemName: selected == i ? "checkmark.circle.fill" : "circle")
+              Text(["周会员", "年会员", "终身买断"][i])
+              Spacer()
+              Text(prices[i]).bold()
+            }.padding().background(.background, in: RoundedRectangle(cornerRadius: 16))
+              .overlay(
+                RoundedRectangle(cornerRadius: 16).stroke(
+                  selected == i ? Color.blue : .secondary.opacity(0.2), lineWidth: 2))
+          }.foregroundStyle(selected == i ? Color.blue : Color.primary)
+        }
+        Text(selected == 2 ? "一次性购买，不自动续费。" : "按所选周期自动续费，可在商店取消。").font(.footnote)
+        Button {
+          dismiss()
+        } label: {
+          Text("完成预览").frame(maxWidth: .infinity).padding(6)
+        }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+        Text("仅供预览，不会扣费或开通会员。").font(.caption).foregroundStyle(.secondary)
+      }.padding(22)
+    }.background(
+      LinearGradient(colors: [.blue.opacity(0.09), .clear], startPoint: .top, endPoint: .bottom)
+    ).preferredColorScheme(.light).tint(.blue)
   }
 }
